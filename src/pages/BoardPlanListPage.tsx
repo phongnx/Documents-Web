@@ -12,6 +12,7 @@ import PlanPreviewPane, { PlanSummary } from '../components/board/PlanPreviewPan
 import ReportPopMenu from '../components/board/ReportPopMenu';
 import KpiDialog from '../components/board/KpiDialog';
 import KsumConfirmDialog from '../components/board/KsumConfirmDialog';
+import DashboardRowsDialog from '../components/board/DashboardRowsDialog';
 import { EstSnackbar, useEstNotice } from '../components/board/EstSheetTable';
 import {
   IcCalendar,
@@ -26,6 +27,7 @@ import {
   IcPanelClose,
   IcPanelOpen,
   IcPlus,
+  IcRules,
   IcSearch,
   IcTrash,
   IcWarn,
@@ -115,6 +117,8 @@ export default function BoardPlanListPage() {
   const [menu, setMenu] = useState<string | null>(null);
   const [sheet, setSheet] = useState(false);
   const [delTarget, setDelTarget] = useState<WeeklyPlan | null>(null);
+  // Dialog Khung app (tên dự án + thứ tự dòng khi Copy cho trang Manager).
+  const [rowsOpen, setRowsOpen] = useState(false);
   const [jump, setJump] = useState<{ id: string; n: number } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [focusSearch, setFocusSearch] = useState(0);
@@ -481,6 +485,21 @@ export default function BoardPlanListPage() {
             <span>
               <span>Copy cho trang Manager</span>
               <small>{planStats(p, releaseKeys).ws} nhánh · dán vào Paste Excel / Sheets</small>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="kml-menu-item"
+            role="menuitem"
+            onClick={() => {
+              setMenu(null);
+              setRowsOpen(true);
+            }}
+          >
+            <IcRules size={18} />
+            <span>
+              <span>Khung app</span>
+              <small>Tên dự án Manager của từng app</small>
             </span>
           </button>
           <div className="kml-menu-sep" />
@@ -943,6 +962,8 @@ export default function BoardPlanListPage() {
           </p>
         </KsumConfirmDialog>
       )}
+
+      {rowsOpen && <DashboardRowsDialog onClose={() => setRowsOpen(false)} />}
 
       <EstSnackbar notice={notice} onClose={() => notify(null)} />
     </div>

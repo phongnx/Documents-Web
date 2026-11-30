@@ -275,7 +275,7 @@ interface PmState {
   setMemberProjects: (id: string, projectIds: string[]) => void;
   /** Ghi đè quy chế chấm điểm KPI. */
   updateKpiRules: (rules: KpiRuleGroup[]) => void;
-  /** Ghi đè khung dashboard Manager; null = xoá, quay về khung mặc định. */
+  /** Ghi đè Khung app (Copy cho trang Manager); null = xoá, quay về khung mặc định. */
   updateDashboardRows: (rows: DashboardRow[] | null) => void;
   /** Đồng bộ snapshot categories/projectNames/memberName sang sheet của member. */
   syncKpiSheetMeta: (memberId: string) => void;
@@ -1107,7 +1107,7 @@ export function PmProvider({ children }: { children: ReactNode }) {
             meta.kpiRules && meta.kpiRules.length
               ? meta.kpiRules
               : stateRef.current.meta.kpiRules,
-          // Khung dashboard Manager cũng giữ lại nếu payload không mang theo.
+          // Khung app (Copy cho trang Manager) cũng giữ lại nếu payload không mang theo.
           ...((meta.dashboardRows ?? stateRef.current.meta.dashboardRows)
             ? { dashboardRows: meta.dashboardRows ?? stateRef.current.meta.dashboardRows }
             : {}),

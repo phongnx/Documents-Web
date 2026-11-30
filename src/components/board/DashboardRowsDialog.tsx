@@ -1,6 +1,7 @@
-// Dialog sửa khung dashboard Manager (users/{uid}/pm/meta/dashboardRows): thứ tự dòng, nhãn,
-// app gán vào từng dòng, tên dự án trên trang Manager (dùng khi "Copy cho trang Manager"). Chưa cấu hình → hiện khung mặc định (gán app theo tên). App không nằm
-// trong dòng nào sẽ vào mục "Other tasks" khi export.
+// Dialog sửa Khung app cho "Copy cho trang Manager" (users/{uid}/pm/meta/dashboardRows): thứ tự
+// dòng (= thứ tự khi copy), nhãn, app gán vào từng dòng, tên dự án trên trang Manager. Mở từ menu ⋮
+// của plan ở trang Plan tuần. Chưa cấu hình → hiện khung mặc định (gán app theo tên). App không
+// nằm trong dòng nào được copy với tên dự án "Others".
 import { useMemo, useState } from 'react';
 import { usePm } from '../../context/PmContext';
 import KpiDialog from './KpiDialog';
@@ -51,8 +52,8 @@ export default function DashboardRowsDialog({ onClose }: { onClose: () => void }
 
   return (
     <KpiDialog
-      title="Khung app dashboard"
-      subtitle="Thứ tự dòng và app gán vào từng dòng. App không nằm trong dòng nào sẽ vào mục Other tasks."
+      title="Khung app cho trang Manager"
+      subtitle="Thứ tự dòng = thứ tự khi copy. App không nằm trong dòng nào sẽ ghi là Others."
       icon={<IcRules size={20} />}
       wide
       scrollBody
@@ -96,7 +97,7 @@ export default function DashboardRowsDialog({ onClose }: { onClose: () => void }
                 }
               />
               <div className="dash-row-apps">
-                {r.appIds.length === 0 && <span className="dash-row-empty">Chưa gán app → N/A</span>}
+                {r.appIds.length === 0 && <span className="dash-row-empty">Chưa gán app</span>}
                 {r.appIds.map((id) => (
                   <span key={id} className="kml-chip dash-row-chip">
                     {nameOf(id)}
@@ -202,7 +203,7 @@ export default function DashboardRowsDialog({ onClose }: { onClose: () => void }
       </button>
       {outside.length > 0 && (
         <p className="dash-row-outside">
-          App chưa có trong khung (vào Other tasks): {outside.map((a) => a.name).join(', ')}
+          App chưa có trong khung (copy ra Others): {outside.map((a) => a.name).join(', ')}
         </p>
       )}
     </KpiDialog>
