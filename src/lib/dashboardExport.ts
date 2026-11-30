@@ -531,9 +531,10 @@ function mgrCell(s: string): string {
   return v.includes('\n') ? `"${v}"` : v;
 }
 
-// Thông tin tasks: tên nhánh + đầu việc giữ cấp bậc marker dạng text (cùng hệ planItems).
+// Thông tin tasks: '# tên nhánh' + đầu việc giữ cấp bậc marker dạng text (cùng hệ planItems).
 function mgrInfo(w: PlanWorkstream): string {
-  const lines = [(w.title ?? '').trim()];
+  const title = (w.title ?? '').trim();
+  const lines = [title ? `# ${title}` : ''];
   for (const n of parseItemLines(w.items ?? [])) {
     if (n.kind === 'head') lines.push(/:$/.test(n.text) ? n.text : `${n.text}:`);
     else if (n.kind === 'bullet') lines.push(`- ${n.text}`);
@@ -542,6 +543,67 @@ function mgrInfo(w: PlanWorkstream): string {
     else lines.push(`  ${n.text}`);
   }
   return lines.filter(Boolean).join('\n');
+}
+
+const MGR_UNKNOWN = 'Chưa xác định thời gian';
+
+// Mục tiêu tuần (chốt 30/11/2026): ghi theo MỐC RELEASE, không ghi ngày cụ thể.
+// - Milestone release của plan → "<milestone kèm version> · release trong tuần này".
+// - Còn lại: version của task nguồn (nhánh nhập tay → version trong text milestone) + ngày
+//   release của version = Ngày plan task Release chưa xong cùng app & version, thiếu thì Ngày plan của
+//   chính task nguồn; nhiều version → lấy ngày sớm nhất. Ngày thuộc tuần plan → "release trong
+//   tuần này", tuần khác → "dự kiến tuần dd/mm – dd/mm". Không version / chưa có ngày →
+//   "Chưa xác định thời gian".
+// - Milestone không phải release (VD "Build test & fix bugs") giữ chữ, nối phần release phía sau.
+function mgrGoal(
+  plan: WeeklyPlan,
+  w: PlanWorkstream,
+  appId: string | undefined,
+  taskById: Map<string, TaskItem>,
+  tasks: TaskItem[],
+  releaseKeys: Set<string>,
+): string {
+  const msText = (w.milestone?.text ?? '').trim();
+  if (w.milestone && releaseKeys.has(w.milestone.type)) {
+    return `${msWithVersion(w, tasks) || msText || 'Release'} · release trong tuần này`;
+  }
+  // Ngày release của 1 version trong app: task loại Release CHƯA XONG cùng app + version có
+  // Ngày plan. Bỏ task Release đã hoàn thành (version đó đã release — VD task mới ghi nhầm
+  // version cũ sẽ không bị kéo về ngày release cũ); không còn → Ngày plan của task nguồn.
+  const relDate = (app: string | undefined, ver: string): string =>
+    tasks
+      .filter(
+        (t) =>
+          (!app || t.appId === app) &&
+          (t.version ?? '').trim() === ver &&
+          /release/i.test(t.type ?? '') &&
+          !isDoneTask(t) &&
+          !!t.planDate,
+      )
+      .map((t) => t.planDate!)
+      .sort()[0] ?? '';
+  const src = (w.sourceTaskIds ?? [])
+    .map((id) => taskById.get(id))
+    .filter((t): t is TaskItem => !!t && !!(t.version ?? '').trim());
+  const cands = src.length
+    ? src.map((t) => {
+        const ver = (t.version ?? '').trim();
+        return { ver, date: relDate(t.appId, ver) || t.planDate || '' };
+      })
+    : (() => {
+        const ver = msText.match(/\bv\d[\w.]*/i)?.[0] ?? '';
+        return ver ? [{ ver, date: relDate(appId, ver) }] : [];
+      })();
+  const hit = cands.filter((c) => c.date).sort((a, b) => a.date.localeCompare(b.date))[0];
+  let rel = MGR_UNKNOWN;
+  if (hit) {
+    const mon = mondayOf(hit.date);
+    rel =
+      hit.date >= plan.weekStart && hit.date <= plan.weekEnd
+        ? `Release ${hit.ver} · release trong tuần này`
+        : `Release ${hit.ver} · dự kiến tuần ${dm(mon)} – ${dm(addDays(mon, 4))}`;
+  }
+  return msText ? `${msText} · ${rel}` : rel;
 }
 
 export interface ManagerPaste {
@@ -587,7 +649,7 @@ export function buildManagerPasteText(input: {
       const name = ri !== undefined ? mgrNameOf(rows[ri]) : MANAGER_OTHERS;
       if (name === MANAGER_OTHERS) others++;
       const iso = wsMilestoneDate(plan, pr, w, tasks, apps, releaseKeys) || plan.weekEnd;
-      const goal = (w.milestone ? msWithVersion(w, tasks) : '') || `Hoàn thành ${(w.title ?? '').trim()}`;
+      const goal = mgrGoal(plan, w, appId, taskById, tasks, releaseKeys);
       out.push({
         // Others xuống cuối; trong cùng dòng khung giữ thứ tự plan.
         order: name === MANAGER_OTHERS ? Number.MAX_SAFE_INTEGER : (ri ?? 0),
