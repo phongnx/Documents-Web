@@ -17,8 +17,15 @@ import {
   type WorkstreamState,
 } from '../../pmTypes';
 import { formatDateVi, formatDayMonth } from '../../lib/reportFormat';
-import { dateOfWeekday } from '../../lib/pmDates';
-import { matchTimelineRow, msVersion, releasedInWeek, sortPlanWorkstreamsByDate } from '../../lib/planProgress';
+import { dateOfWeekday, isoLocal, weekdayVN } from '../../lib/pmDates';
+import {
+  FIRST_BUILD_LABEL,
+  matchTimelineRow,
+  msVersion,
+  releasedInWeek,
+  sortPlanWorkstreamsByDate,
+  wsFirstBuild,
+} from '../../lib/planProgress';
 import ItemLines from './ItemLines';
 import {
   IcCalendar,
@@ -358,6 +365,23 @@ export default function PlanPreviewPane({
     return { warn: false, text: dayLabel(row.day, plan), title: `Dòng timeline: ${row.day} · ${row.release}` };
   };
 
+  // Mốc build bản đầu tiên (nhánh task mới chưa Testing — wsFirstBuild): chip ngày = Ngày kết
+  // thúc task nguồn; trong tuần plan ghi kèm thứ; đã qua mà nhánh chưa Testing → "quá hạn".
+  const today = isoLocal(new Date());
+  const firstBuildDay = (w: PlanWorkstream) => {
+    const fb = wsFirstBuild(w, tasks, releaseKeys);
+    if (!fb) return null;
+    if (!fb.date) return { warn: true, text: 'Chưa có ngày', title: 'Task nguồn chưa có Ngày kết thúc' };
+    const inWeek = plan.weekStart <= fb.date && fb.date <= plan.weekEnd;
+    const text = inWeek ? `${weekdayVN(fb.date)} · ${formatDayMonth(fb.date)}` : formatDayMonth(fb.date);
+    const late = fb.date < today;
+    return {
+      warn: late,
+      text: late ? `${text} · quá hạn` : text,
+      title: `Ngày kết thúc task: ${formatDateVi(fb.date)}`,
+    };
+  };
+
   const card = ({ p, i }: { p: PlanProject; i: number }) => {
     const app = p.appId ? apps.find((a) => a.id === p.appId) : undefined;
     const appLabel = app && app.name.trim().toLowerCase() !== p.name.trim().toLowerCase() ? app.name : '';
@@ -392,6 +416,7 @@ export default function PlanPreviewPane({
           const day = msDay(p, w);
           const msTxt = w.milestone?.text.trim() ?? '';
           const ms = w.milestone;
+          const fbDay = ms ? null : firstBuildDay(w);
           // Chip trên header nhánh (design 02/11): mốc release → badge teal đặc (đã Xong → chip
           // xanh lá "✓ Release"); mốc thường → badge theo màu loại mốc; không mốc → chip loại nhánh.
           const headChip = ms ? (
@@ -457,6 +482,18 @@ export default function PlanPreviewPane({
                       <IcCheck size={14} />
                     </span>
                   )}
+                </div>
+              )}
+              {fbDay && (
+                <div className="plpv-ms">
+                  <span className="plpv-ms-ic" aria-hidden="true">
+                    <IcFlag size={14} />
+                  </span>
+                  <span className="plpv-ms-text">{FIRST_BUILD_LABEL}</span>
+                  <span className={`pl-ms-day${fbDay.warn ? ' is-warn' : ''}`} title={fbDay.title}>
+                    <IcCalendar size={14} />
+                    {fbDay.text}
+                  </span>
                 </div>
               )}
               <ItemLines items={(w.items ?? []).filter((it) => it.trim())} className="pp-items" />

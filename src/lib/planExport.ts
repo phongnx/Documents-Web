@@ -9,6 +9,7 @@ import {
 } from '../pmTypes';
 import { weekdayVN } from './pmDates';
 import { taskMilestoneDate } from './planAutofill';
+import { FIRST_BUILD_LABEL, wsFirstBuild } from './planProgress';
 import { escHtml as esc, parseItemLines, renderItemsHtml } from './planItems';
 
 // Sinh 2 file HTML tĩnh từ 1 WeeklyPlan, bám sát 2 template mẫu trong docs/plan.
@@ -185,6 +186,7 @@ const DETAILED_CSS = `
     }
     .release { background: var(--release-bg); color: var(--release-text); }
     .test { background: var(--test-bg); color: var(--test-text); }
+    .first-build { background: var(--research-bg); color: var(--research-text); }
     .summary-card {
       background: var(--card); border: 1px solid var(--line); border-radius: 20px;
       padding: 24px; box-shadow: 0 8px 20px rgba(15, 23, 42, 0.05); margin-top: 18px;
@@ -219,9 +221,13 @@ export function buildDetailedHtml(
 ): string {
   const projects = plan.projects ?? [];
   const allWs = projects.flatMap((p) => p.workstreams ?? []);
+  // Mốc build bản đầu tiên (nhánh task mới chưa Testing, ngày = Ngày kết thúc task nguồn) —
+  // tính lúc xuất, không có trong dữ liệu plan. Nhánh có mốc này KHÔNG vào nhóm build test.
+  const firstBuildOf = (w: PlanWorkstream) => wsFirstBuild(w, tasks ?? [], releaseKeys);
+  const isTestOnly = (w: PlanWorkstream) => isTestWs(w, releaseKeys) && !firstBuildOf(w);
   // 2 ô release / test đếm theo DỰ ÁN (1 dự án nhiều mốc vẫn tính 1), khớp mục Milestone.
   const releaseCount = groupByProject(projects, (w) => isReleaseWs(w, releaseKeys)).length;
-  const testCount = groupByProject(projects, (w) => isTestWs(w, releaseKeys)).length;
+  const testCount = groupByProject(projects, isTestOnly).length;
   const planCount = allWs.filter((w) => w.category === 'plan').length;
 
   const cards = projects
@@ -230,9 +236,12 @@ export function buildDetailedHtml(
         .map((w) => {
           const meta = catMeta(w.category);
           const items = renderItemsHtml(w.items ?? [], '          ');
+          const fb = firstBuildOf(w);
           const ms = w.milestone
             ? `\n          <div class="milestone ${isReleaseWs(w, releaseKeys) ? 'release' : 'test'}">→ ${esc(msWithVersion(w, tasks))}</div>`
-            : '';
+            : fb
+              ? `\n          <div class="milestone first-build">→ ${esc(FIRST_BUILD_LABEL)} (${fb.date ? `dự kiến ${esc(dm(fb.date))}` : 'chưa có ngày'})</div>`
+              : '';
           return `        <div class="workstream">
           <h4 class="workstream-title">${esc(w.title)} <span class="badge ${meta.badgeClass}">${esc(meta.label)}</span></h4>
 ${items}${ms}
@@ -274,7 +283,7 @@ ${streams}
     }
     return '';
   };
-  const testGroups = groupByProject(projects, (w) => isTestWs(w, releaseKeys));
+  const testGroups = groupByProject(projects, isTestOnly);
   const testSummary = testGroups
     .map((g) =>
       msLine(g, (w) => {
@@ -283,6 +292,30 @@ ${streams}
       }),
     )
     .join('\n');
+  // Mốc build bản đầu tiên: "Nhánh → dd/mm (Thứ x)" — thứ chỉ khi ngày nằm trong tuần plan.
+  const fbGroups = groupByProject(projects, (w) => !!firstBuildOf(w));
+  const fbSummary = fbGroups
+    .map((g) =>
+      msLine(g, (w) => {
+        const d = firstBuildOf(w)?.date ?? '';
+        const inWeek = !!d && plan.weekStart <= d && d <= plan.weekEnd;
+        const when = d
+          ? `${esc(dm(d))}${inWeek ? ` <em>(${esc(weekdayVN(d))})</em>` : ''}`
+          : '<em>chưa có ngày</em>';
+        return w.title.trim() ? `${esc(w.title.trim())} → ${when}` : when;
+      }),
+    )
+    .join('\n');
+  const fbBlock = fbGroups.length
+    ? `
+
+        <div class="summary-block">
+          <h3>Mốc build bản đầu tiên <span class="badge research-badge">${fbGroups.length}</span></h3>
+          <ul class="summary-list">
+${fbSummary}
+          </ul>
+        </div>`
+    : '';
 
   const rangeFull = `${dmy(plan.weekStart)} – ${dmy(plan.weekEnd)}`;
 
@@ -331,7 +364,7 @@ ${releaseSummary}
           <ul class="summary-list">
 ${testSummary}
           </ul>
-        </div>
+        </div>${fbBlock}
       </div>
     </section>
 

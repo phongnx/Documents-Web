@@ -1,5 +1,6 @@
 // Tính tiến độ tuần từ Plan tuần + gợi ý trạng thái từ Báo cáo ngày.
 import {
+  catMeta,
   isGoalWs,
   isReleaseWs,
   sortTimeline,
@@ -584,8 +585,34 @@ export function msVersion(text: string): string {
   return (text.match(/v[0-9][\w.]*/i)?.[0] ?? '').replace(/\.$/, '');
 }
 
+/** Chữ của mốc build bản đầu tiên (xem trước plan, export bản chi tiết, Copy cho trang Manager). */
+export const FIRST_BUILD_LABEL = 'Build bản đầu tiên';
+
+/** Mốc "Build bản đầu tiên" của nhánh task mới (chốt 30/11/2026). TÍNH lúc hiển thị / export,
+ *  không lưu vào plan → sửa Ngày kết thúc ở trang Task thì mọi nơi tự cập nhật.
+ *  Điều kiện: nhánh chưa có milestone; loại khác Release và Test/Fix (loại tự thêm có chữ
+ *  test / fix / bug cũng coi là Test/Fix); trạng thái Chưa làm / Đang làm / Pending (Testing =
+ *  đã có bản build đầu tiên); có task nguồn còn tồn tại.
+ *  Ngày = Ngày kết thúc sớm nhất của task nguồn ('' = chưa có ngày). null = không có mốc này. */
+export function wsFirstBuild(
+  w: PlanWorkstream,
+  tasks: TaskItem[],
+  releaseKeys: Set<string>,
+): { date: string } | null {
+  if (w.milestone || isReleaseWs(w, releaseKeys) || w.category === 'test') return null;
+  if (/test|fix|bug/.test(catMeta(w.category).label.toLowerCase())) return null;
+  const st = w.state ?? 'todo';
+  if (st !== 'todo' && st !== 'doing' && st !== 'blocked') return null;
+  const src = (w.sourceTaskIds ?? [])
+    .map((id) => tasks.find((t) => t.id === id))
+    .filter((t): t is TaskItem => !!t);
+  if (src.length === 0) return null;
+  return { date: src.map((t) => t.endDate ?? '').filter(Boolean).sort()[0] ?? '' };
+}
+
 /** Ngày mốc của 1 nhánh (ISO, '' = không có) để xếp nhánh gần nhất lên trên:
  *  mốc release có dòng timeline đã chọn thứ → ngày của thứ đó trong tuần plan;
+ *  nhánh có mốc build bản đầu tiên → Ngày kết thúc (wsFirstBuild);
  *  còn lại → Ngày plan (release) sớm nhất của các task nguồn. */
 export function wsMilestoneDate(
   plan: Pick<WeeklyPlan, 'weekStart' | 'weekEnd' | 'timeline'>,
@@ -607,6 +634,8 @@ export function wsMilestoneDate(
     const iso = row ? dateOfWeekday(row.day, plan.weekStart, plan.weekEnd) : '';
     if (iso) return iso;
   }
+  const fb = wsFirstBuild(w, tasks, releaseKeys);
+  if (fb?.date) return fb.date;
   return src.map((t) => t.planDate ?? '').filter(Boolean).sort()[0] ?? '';
 }
 

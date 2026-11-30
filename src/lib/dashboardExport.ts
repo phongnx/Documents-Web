@@ -13,7 +13,7 @@ import {
 } from '../pmTypes';
 import { parseItemLines } from './planItems';
 import { msWithVersion } from './planExport';
-import { wsMilestoneDate } from './planProgress';
+import { FIRST_BUILD_LABEL, wsFirstBuild, wsMilestoneDate } from './planProgress';
 import { normName } from './pmText';
 
 /** Danh mục dự án của trang Manager (task.tohapp.com/mobile.php, đọc 30/11/2026). Ô Dự án
@@ -151,16 +151,18 @@ const MGR_TEST_GOAL = 'Build test & fix bugs';
 // - Có milestone → chữ milestone kèm version, giữ nguyên chữ đang lưu ("Build release v1.78",
 //   "Build test & fix bugs").
 // - Không milestone: Loại Release → "Build release <version task nguồn>"; Test/Fix →
-//   "Build test & fix bugs"; loại khác (Development, Khác, loại tự thêm…) theo trạng thái nhánh:
+//   "Build test & fix bugs"; nhánh task mới chưa Testing → "Build bản đầu tiên" (wsFirstBuild,
+//   ngày ở cột Ngày dự kiến = Ngày kết thúc); loại khác theo trạng thái nhánh:
 //   Testing → "Build test & fix bugs", Đang làm → "Development", Chưa làm → "Chưa bắt đầu",
 //   Đã xong → "Hoàn thành", Pending → "Pending".
-function mgrGoal(w: PlanWorkstream, tasks: TaskItem[]): string {
+function mgrGoal(w: PlanWorkstream, tasks: TaskItem[], releaseKeys: Set<string>): string {
   if (w.milestone) {
     const ms = msWithVersion(w, tasks).trim();
     if (ms) return ms;
   }
   if (w.category === 'release') return `Build release ${msWithVersion(w, tasks)}`.trim();
   if (w.category === 'test') return MGR_TEST_GOAL;
+  if (wsFirstBuild(w, tasks, releaseKeys)) return FIRST_BUILD_LABEL;
   switch (w.state ?? 'todo') {
     case 'testing':
       return MGR_TEST_GOAL;
@@ -224,7 +226,7 @@ export function buildManagerPasteText(input: {
       const name = ri !== undefined ? mgrNameOf(rows[ri]) : MANAGER_OTHERS;
       if (name === MANAGER_OTHERS) others++;
       const iso = wsMilestoneDate(plan, pr, w, tasks, apps, releaseKeys) || plan.weekEnd;
-      const goal = mgrGoal(w, tasks);
+      const goal = mgrGoal(w, tasks, releaseKeys);
       out.push({
         // Others xuống cuối; trong cùng dòng khung giữ thứ tự plan.
         order: name === MANAGER_OTHERS ? Number.MAX_SAFE_INTEGER : (ri ?? 0),
