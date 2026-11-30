@@ -45,7 +45,7 @@ import {
   IcTrash,
   IcWarn,
 } from '../components/board/ksumIcons';
-import { buildReportText, formatDateVi, formatDayMonth, roman } from '../lib/reportFormat';
+import { buildReportText, formatDateVi, formatDayMonth, projectBodyText, roman } from '../lib/reportFormat';
 import { reportSyncPreview } from '../lib/planProgress';
 import { downloadTextFile } from '../lib/downloadHelpers';
 import { suggestAppId } from '../lib/pmText';
@@ -320,6 +320,16 @@ function ReportEditor({ id }: { id: string }) {
       notify({ text: `Trình duyệt chặn copy, đã tải file ${fileName}` });
     }
   };
+  // Copy nội dung 1 dự án (nút ở khung Xem trước): bản đang sửa, không lưu; không tải file khi bị chặn.
+  const onCopyProject = async (p: ReportProject) => {
+    const name = p.name.trim() || 'dự án';
+    try {
+      await navigator.clipboard.writeText(projectBodyText(p));
+      notify({ text: `Đã copy nội dung ${name}${dirty ? ' (bản đang sửa, chưa lưu)' : ''}` });
+    } catch {
+      notify({ kind: 'error', text: `Trình duyệt chặn copy nội dung ${name}` });
+    }
+  };
   const onExport = () => {
     downloadTextFile(fileName, buildReportText(full), 'text/plain');
     notify({ text: `Đã tải ${fileName}${dirty ? ' (bản chưa lưu)' : ''}` });
@@ -387,7 +397,11 @@ function ReportEditor({ id }: { id: string }) {
         </button>
       </div>
       <div ref={pvRef} className="rpt-pv-body">
-        <ReportPreview report={full} highlight={wide && hi >= 0 ? hi : undefined} />
+        <ReportPreview
+          report={full}
+          highlight={wide && hi >= 0 ? hi : undefined}
+          onCopyProject={(p) => void onCopyProject(p)}
+        />
       </div>
     </section>
   );

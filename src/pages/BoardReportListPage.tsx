@@ -41,6 +41,7 @@ import {
   groupReportsByWeek,
   matchReport,
   parseReportQuery,
+  projectBodyText,
   reportProjectsFromPlan,
   weekdayLong,
   weekdayShort,
@@ -48,7 +49,7 @@ import {
 } from '../lib/reportFormat';
 import { downloadTextFile } from '../lib/downloadHelpers';
 import { addDays, isoLocal, mondayOf } from '../lib/pmDates';
-import type { DailyReport } from '../pmTypes';
+import type { DailyReport, ReportProject } from '../pmTypes';
 
 // Số chip "Nhảy tới tháng" (các tháng gần nhất có báo cáo); tháng cũ hơn dùng nút lịch.
 const MONTH_CHIPS = 6;
@@ -218,6 +219,16 @@ export default function BoardReportListPage() {
       const fileName = `report_${r.date}.txt`;
       downloadTextFile(fileName, text, 'text/plain');
       notify({ text: `Trình duyệt chặn copy, đã tải file ${fileName}` });
+    }
+  };
+  // Copy nội dung 1 dự án (nút ở khung xem trước): nguyên văn ô nhập, không kèm tên dự án.
+  const onCopyProject = async (p: ReportProject) => {
+    const name = p.name.trim() || 'dự án';
+    try {
+      await navigator.clipboard.writeText(projectBodyText(p));
+      notify({ text: `Đã copy nội dung ${name}` });
+    } catch {
+      notify({ kind: 'error', text: `Trình duyệt chặn copy nội dung ${name}` });
     }
   };
   const onExport = (r: DailyReport) => {
@@ -529,7 +540,7 @@ export default function BoardReportListPage() {
             </div>
           </div>
           <div className="rpt-pvc-body">
-            <ReportPreview report={selected} />
+            <ReportPreview report={selected} onCopyProject={(p) => void onCopyProject(p)} />
           </div>
         </>
       ) : (

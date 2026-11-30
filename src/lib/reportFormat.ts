@@ -154,6 +154,12 @@ export function buildReportText(r: DailyReport): string {
   return `${lines.join('\n').trimEnd()}\n`;
 }
 
+/** Nội dung copy của 1 dự án (nút Copy từng dự án ở xem trước): nguyên văn ô nhập, không kèm
+ *  tên dự án; chỉ bỏ dòng trống thừa ở đầu (giữ thụt lề dòng đầu) và khoảng trắng cuối. */
+export function projectBodyText(p: ReportProject): string {
+  return (p.body ?? '').replace(/\r/g, '').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
+}
+
 // ---------- Danh sách báo cáo: nhóm tuần, tìm kiếm ----------
 
 const WEEKDAY_LONG = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];

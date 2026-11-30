@@ -4598,8 +4598,11 @@ button.m-row-main { cursor: pointer; }
 .rpv-title span { font-weight: 400; color: var(--muted); }
 .rpv-proj { padding: 6px 8px; margin: 0 -8px 6px; border-radius: 8px; transition: background 150ms; }
 .rpv-proj.is-cur { background: var(--base-bg); }
-.rpv-proj h3 { margin: 0 0 2px; font-size: 15px; line-height: 22px; font-weight: 600; }
-.rpv-proj h3 span { color: var(--primary); }
+.rpv-proj h3 { margin: 0 0 2px; font-size: 15px; line-height: 22px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.rpv-proj-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* Nút Copy nội dung từng dự án: 32px, margin âm để không làm dòng tên dự án cao thêm. */
+.kml-iconbtn.rpv-copy { width: 32px; height: 32px; margin: -5px -4px -5px 0; }
+.rpv-proj-name > span { color: var(--primary); }
 .rpv ul { margin: 0; padding: 0; list-style: none; }
 .rpv li { position: relative; padding-left: 28px; overflow-wrap: anywhere; }
 .rpv li.l-sec { padding-left: 10px; font-weight: 600; margin-top: 4px; }
