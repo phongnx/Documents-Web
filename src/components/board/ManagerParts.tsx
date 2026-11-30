@@ -4,7 +4,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import KpiDialog from './KpiDialog';
 import MarkdownPreview from '../MarkdownPreview';
-import { IcCalendarNext } from './ksumIcons';
+import { IcCalendarNext, IcRocket } from './ksumIcons';
 import { statusMeta, type TaskItem, type WorkstreamState } from '../../pmTypes';
 import {
   dashStateLabel,
@@ -15,10 +15,11 @@ import {
   type DashFuture,
   type DashItem,
   type DashLatest,
+  type DashRelease,
   type DashRowData,
 } from '../../lib/dashboardExport';
 import { formatDay } from '../../lib/formatDate';
-import { descLines } from '../../lib/pmText';
+import { descLines, normName } from '../../lib/pmText';
 
 const ST_CLS: Record<WorkstreamState, string> = {
   todo: 'st-todo',
@@ -32,10 +33,13 @@ const ST_CLS: Record<WorkstreamState, string> = {
 export function MgrItem({
   it,
   showProject,
+  expanded,
   children,
 }: {
   it: DashItem;
   showProject?: boolean;
+  /** Hiện đầu việc mở sẵn (dialog Release), không gập trong <details>. */
+  expanded?: boolean;
   /** Nội dung thêm dưới nhánh (VD task nguồn ở trang chi tiết). */
   children?: ReactNode;
 }) {
@@ -59,7 +63,14 @@ export function MgrItem({
         </span>
         <span className="mgr-pct">{it.pct}%</span>
       </div>
-      {it.itemsHtml && (
+      {it.itemsHtml && expanded && (
+        <div
+          className="mgr-fcard-b mgr-details"
+          // HTML đã escape trong renderItemsHtml (planItems) — chỉ dựng cấp bậc ul/li.
+          dangerouslySetInnerHTML={{ __html: it.itemsHtml }}
+        />
+      )}
+      {it.itemsHtml && !expanded && (
         <details className="mgr-details">
           <summary>Đầu việc</summary>
           {/* HTML đã escape trong renderItemsHtml (planItems) — chỉ dựng cấp bậc ul/li. */}
@@ -273,6 +284,59 @@ export function MgrFutureDialog({
         )}
         {entries.length === 0 && <p className="muted">Không còn task dự kiến.</p>}
       </div>
+    </KpiDialog>
+  );
+}
+
+/** Dialog "Release tuần này": đúng các nhánh release được đếm ở ô thống kê, mốc tăng dần
+ *  (chưa có ngày xuống cuối), mỗi nhánh 1 thẻ như Plan tuần, đầu việc mở sẵn. */
+export function MgrReleaseDialog({
+  list,
+  done,
+  narrow,
+  onClose,
+}: {
+  list: DashRelease[];
+  done: number;
+  narrow: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <KpiDialog
+      title="Release tuần này"
+      subtitle={`${done}/${list.length} đã xong`}
+      icon={<IcRocket size={20} />}
+      wide
+      scrollBody
+      fullscreen={narrow}
+      className="mgr-fdlg"
+      onClose={onClose}
+      actions={
+        <button type="button" className="kml-btn kml-btn-filled" onClick={onClose}>
+          Đóng
+        </button>
+      }
+    >
+      {list.map(({ label, it }, i) => (
+        <article key={i} className="mgr-fcard mgr-rel">
+          <div className="mgr-rel-h">
+            {/* Tên app là tiêu đề thẻ; tên dự án (khi khác) xám, chữ thường. */}
+            <span className="mgr-rel-app">
+              {label}
+              {it.project && normName(it.project) !== normName(label) && (
+                <span className="mgr-rel-proj"> · {it.project}</span>
+              )}
+            </span>
+            {it.appId && (
+              <Link className="board-docs-link" to={`/board/manager/${it.appId}`}>
+                Mở trang app ›
+              </Link>
+            )}
+          </div>
+          <MgrItem it={it} expanded />
+        </article>
+      ))}
+      {list.length === 0 && <p className="muted">Tuần này không có nhánh release.</p>}
     </KpiDialog>
   );
 }

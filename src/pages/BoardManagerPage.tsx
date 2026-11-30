@@ -8,7 +8,13 @@ import { usePm, useReleaseKeys } from '../context/PmContext';
 import BoardNav from '../components/board/BoardNav';
 import DashboardExportButton from '../components/board/DashboardExportButton';
 import DashboardRowsDialog from '../components/board/DashboardRowsDialog';
-import { MgrFuture, MgrFutureDialog, MgrItem, MgrLatest } from '../components/board/ManagerParts';
+import {
+  MgrFuture,
+  MgrFutureDialog,
+  MgrItem,
+  MgrLatest,
+  MgrReleaseDialog,
+} from '../components/board/ManagerParts';
 import TaskEditDialog, { type TaskFormValues } from '../components/board/TaskEditDialog';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import type { TaskItem } from '../pmTypes';
@@ -29,6 +35,8 @@ export default function BoardManagerPage() {
   const releaseKeys = useReleaseKeys();
   const narrow = useMediaQuery('(max-width: 839px)');
   const [rowsOpen, setRowsOpen] = useState(false);
+  // Dialog danh sách release của tuần (bấm ô "Release tuần này").
+  const [relOpen, setRelOpen] = useState(false);
   // Dialog Task dự kiến: dòng ('r:i' khung / 'o:i' Other — tra lại từ data mỗi lần render để
   // luôn thấy dữ liệu mới nhất) + mục vừa bấm.
   const [fut, setFut] = useState<{ key: string; focus: number } | null>(null);
@@ -172,12 +180,25 @@ export default function BoardManagerPage() {
               </span>
               <span className="kpi-label">Mục tiêu tuần đã xong</span>
             </div>
-            <div className="kpi-tile">
-              <span className="kpi-value">
-                {stats.releaseDone}/{stats.releaseTotal}
-              </span>
-              <span className="kpi-label">Release tuần này đã xong</span>
-            </div>
+            {data.releases.length > 0 ? (
+              <button
+                type="button"
+                className="kpi-tile mgr-tile-btn"
+                onClick={() => setRelOpen(true)}
+              >
+                <span className="kpi-value">
+                  {stats.releaseDone}/{stats.releaseTotal}
+                </span>
+                <span className="kpi-label">Release tuần này đã xong ›</span>
+              </button>
+            ) : (
+              <div className="kpi-tile">
+                <span className="kpi-value">
+                  {stats.releaseDone}/{stats.releaseTotal}
+                </span>
+                <span className="kpi-label">Release tuần này đã xong</span>
+              </div>
+            )}
             <div className="kpi-tile">
               <span className="kpi-value">{stats.future}</span>
               <span className="kpi-label">🕒 Task dự kiến</span>
@@ -210,6 +231,15 @@ export default function BoardManagerPage() {
       )}
 
       {rowsOpen && <DashboardRowsDialog onClose={() => setRowsOpen(false)} />}
+
+      {relOpen && (
+        <MgrReleaseDialog
+          list={data.releases}
+          done={stats.releaseDone}
+          narrow={narrow}
+          onClose={() => setRelOpen(false)}
+        />
+      )}
 
       {futRow && !editing && (
         <MgrFutureDialog

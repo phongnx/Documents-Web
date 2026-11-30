@@ -154,16 +154,25 @@ export interface DashRowData {
   appNames: string[];
   items: DashItem[];
   future: DashFuture[];
-  /** Báo cáo gần nhất trong tuần có nhắc tới dòng: TOÀN BỘ nội dung các mục khớp (giữ marker). */
+  /** Báo cáo gần nhất (tới hôm nay, không giới hạn trong tuần) có nhắc tới dòng: TOÀN BỘ nội
+   *  dung các mục khớp (giữ marker). */
   latest: DashLatest | null;
   /** Không có nhánh plan nhưng báo cáo ngày trong tuần có nhắc tới. */
   reportOnly: boolean;
+}
+/** 1 nhánh release của tuần (ô "Release tuần này") kèm nhãn dòng chứa nó. */
+export interface DashRelease {
+  /** Nhãn dòng khung / tên app ở mục Other tasks. */
+  label: string;
+  it: DashItem;
 }
 export interface DashboardData {
   plan: WeeklyPlan;
   generatedAt: Date;
   rows: DashRowData[];
   other: DashRowData[];
+  /** Đúng các nhánh được đếm ở ô "Release tuần này", mốc tăng dần, chưa có ngày xuống cuối. */
+  releases: DashRelease[];
   reportCount: number;
   stats: {
     activeRows: number;
@@ -376,8 +385,15 @@ export function buildDashboardData(input: BuildInput): DashboardData {
     }
   }
 
-  // Cập nhật mới nhất: báo cáo gần nhất trong tuần có nhắc tới dòng (theo app id hoặc tên).
-  const desc = [...weekReports].sort((a, b) => b.date.localeCompare(a.date));
+  // Cập nhật mới nhất: báo cáo gần nhất có nhắc tới dòng (theo app id hoặc tên), tìm cả các
+  // tuần trước — đầu tuần báo cáo mới chưa có thì vẫn thấy cập nhật cũ (ngày ghi ở đầu cột).
+  // Mốc trên = hôm nay hoặc hết tuần (giữ báo cáo viết trước trong tuần như trước đây).
+  // Trạng thái / % nhánh và nhãn "Chỉ có trong báo cáo ngày" vẫn chỉ xét báo cáo trong tuần.
+  const genIso = isoDay(input.generatedAt ?? new Date());
+  const until = genIso > plan.weekEnd ? genIso : plan.weekEnd;
+  const desc = reports
+    .filter((r) => r.date && r.date <= until)
+    .sort((a, b) => b.date.localeCompare(a.date));
   const other = [...otherMap.values()];
   for (const row of [...rows, ...other]) {
     row.items.sort((a, b) => byDateAsc(a.date, b.date));
@@ -400,12 +416,16 @@ export function buildDashboardData(input: BuildInput): DashboardData {
 
   const all = [...rows, ...other];
   const items = all.flatMap((r) => r.items);
-  const rels = items.filter((i) => i.release);
+  const releases = all
+    .flatMap((r) => r.items.filter((i) => i.release).map((it) => ({ label: r.label, it })))
+    .sort((a, b) => byDateAsc(a.it.date, b.it.date));
+  const rels = releases.map((r) => r.it);
   return {
     plan,
     generatedAt: input.generatedAt ?? new Date(),
     rows,
     other,
+    releases,
     reportCount: weekReports.length,
     stats: {
       // Chỉ đếm dòng trong khung (mẫu số là số dòng khung), không tính mục Other tasks.
@@ -468,6 +488,10 @@ function dmy(iso: string): string {
   return y && m && d ? `${d}/${m}/${y}` : iso || '';
 }
 const pad2 = (n: number) => String(n).padStart(2, '0');
+/** Date → 'yyyy-mm-dd' theo giờ máy. */
+function isoDay(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
 function stamp(d: Date): string {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())} ${pad2(d.getDate())}/${pad2(
     d.getMonth() + 1,
@@ -579,6 +603,31 @@ function detailTemplate(row: DashRowData, key: string, detail: DashDetail): stri
   return `<template id="fd-${key}" data-title="${esc(`Task dự kiến · ${row.label}`)}" data-sub="${row.future.length} mục">${sections}</template>`;
 }
 
+// Khối chi tiết của ô "Release tuần này": mỗi nhánh release 1 thẻ như Plan tuần (app, nhánh,
+// mục tiêu, mốc, trạng thái + %, đầu việc đầy đủ — không gập).
+function releaseTemplate(data: DashboardData): string {
+  const { stats } = data;
+  const cards = data.releases
+    .map(({ label, it }) => {
+      const st = dashStateLabel(it.state);
+      // Tên app là tiêu đề thẻ; tên dự án (khi khác) xám, chữ thường.
+      const proj =
+        it.project && normName(it.project) !== normName(label)
+          ? ` <span class="rc-proj">· ${esc(it.project)}</span>`
+          : '';
+      const meta = [
+        `<span class="st ${ST_CLASS[it.state]}">${st.icon} ${esc(st.label)}</span>`,
+        it.target ? `<span>🎯 ${esc(it.target)}</span>` : '',
+        `<span class="muted">${it.date ? `Mốc ${esc(shortDay(it.date))}` : 'Chưa có mốc'}</span>`,
+      ].filter(Boolean);
+      return `<article class="fc${it.state === 'done' ? ' is-done' : ''}"><div class="rc-app">${esc(label)}${proj}</div><div class="rc-t"><span class="cat${it.release ? ' is-rel' : ''}">${esc(it.category)}</span><b>${esc(it.title)}</b></div><div class="fc-tags">${meta.join('')}</div><div class="rc-p"><div class="bar" role="img" aria-label="Tiến độ ${it.pct}%"><i style="width:${it.pct}%"></i></div><span class="pct">${it.pct}%</span></div>${
+        it.itemsHtml ? `<div class="fc-b">${it.itemsHtml}</div>` : ''
+      }</article>`;
+    })
+    .join('');
+  return `<template id="fd-rel" data-title="Release tuần này" data-sub="${stats.releaseDone}/${stats.releaseTotal} đã xong">${cards}</template>`;
+}
+
 // Dialog dùng chung + script mở/đóng (Esc, ✕, bấm nền). Không gọi ra ngoài, chỉ hiện khối
 // <template> tương ứng — HtmlFrame cho phép script (sandbox không same-origin).
 const DETAIL_MODAL = `<div class="fdm" id="fdm" hidden><div class="fdm-box" role="dialog" aria-modal="true" aria-labelledby="fdm-t"><div class="fdm-h"><div><b id="fdm-t"></b><div id="fdm-s" class="muted"></div></div><button type="button" class="fdm-x" aria-label="Đóng">✕</button></div><div class="fdm-b" id="fdm-b"></div></div></div>
@@ -672,6 +721,17 @@ body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-appl
 .tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px}
 .tile b{display:block;font-size:24px}
 .tile span{color:var(--muted)}
+.tile-btn{display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}
+.tile-btn span{color:var(--accent)}
+.tile-btn:hover,.tile-btn:focus-visible{border-color:var(--accent)}
+.rc-app{font-size:16px;font-weight:700;color:var(--fg)}
+.rc-proj{font-size:14px;font-weight:400;color:var(--muted)}
+.rc-t{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}
+.rc-t b{font-size:14px;font-weight:600}
+.fc .st{font-weight:600}
+.rc-p{display:flex;align-items:center;gap:10px;margin-top:6px}
+.rc-p .bar{flex:1}
+.fc.is-done .bar i{background:var(--done)}
 .legend{color:var(--muted);margin:8px 0 16px}
 h2{font-size:18px;margin:28px 0 10px}
 table.dash{width:100%;border-collapse:separate;border-spacing:0;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
@@ -767,13 +827,20 @@ export function buildDashboardHtml(
   const today = data.generatedAt;
   const todayIso = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}`;
   const range = `${dm(plan.weekStart)} – ${dmy(plan.weekEnd)}`;
+  // Ô "Release tuần này" có nhánh release → nút mở dialog danh sách (data-fd="rel").
+  const hasRel = data.releases.length > 0;
   const tiles = [
-    [`${stats.activeRows}/${stats.totalRows}`, 'App trong khung có việc tuần này'],
-    [`${stats.goalDone}/${stats.goalTotal}`, 'Mục tiêu tuần đã xong'],
-    [`${stats.releaseDone}/${stats.releaseTotal}`, 'Release tuần này đã xong'],
-    [String(stats.future), '🕒 Task dự kiến'],
-  ]
-    .map(([v, l]) => `<div class="tile"><b>${esc(v)}</b><span>${esc(l)}</span></div>`)
+    [`${stats.activeRows}/${stats.totalRows}`, 'App trong khung có việc tuần này', false],
+    [`${stats.goalDone}/${stats.goalTotal}`, 'Mục tiêu tuần đã xong', false],
+    [`${stats.releaseDone}/${stats.releaseTotal}`, 'Release tuần này đã xong', hasRel],
+    [String(stats.future), '🕒 Task dự kiến', false],
+  ] as const;
+  const tilesHtml = tiles
+    .map(([v, l, btn]) =>
+      btn
+        ? `<button type="button" class="tile tile-btn" data-fd="rel" data-fi="-1"><b>${esc(v)}</b><span>${esc(l)} ›</span></button>`
+        : `<div class="tile"><b>${esc(v)}</b><span>${esc(l)}</span></div>`,
+    )
     .join('');
   const body = data.rows.map((r, i) => rowHtml(r, i, false, detail)).join('\n  ');
   const other = data.other.length
@@ -781,15 +848,18 @@ export function buildDashboardHtml(
   ${data.other.map((r, i) => rowHtml(r, i, true, detail)).join('\n  ')}
 </tbody></table>`
     : '<p><span class="na">N/A</span></p>';
-  // Khối chi tiết task dự kiến của từng dòng (chỉ dòng có mục dự kiến) + dialog dùng chung.
-  const details = detail
-    ? [
-        ...data.rows.map((r, i) => (r.future.length ? detailTemplate(r, `r-${i}`, detail) : '')),
-        ...data.other.map((r, i) => (r.future.length ? detailTemplate(r, `o-${i}`, detail) : '')),
-      ]
-        .filter(Boolean)
-        .join('\n') + `\n${DETAIL_MODAL}`
-    : '';
+  // Khối chi tiết task dự kiến của từng dòng (chỉ dòng có mục dự kiến), danh sách release +
+  // dialog dùng chung (chỉ thêm khi có ít nhất 1 khối).
+  const blocks = [
+    ...(detail
+      ? [
+          ...data.rows.map((r, i) => (r.future.length ? detailTemplate(r, `r-${i}`, detail) : '')),
+          ...data.other.map((r, i) => (r.future.length ? detailTemplate(r, `o-${i}`, detail) : '')),
+        ]
+      : []),
+    hasRel ? releaseTemplate(data) : '',
+  ].filter(Boolean);
+  const details = blocks.length ? `${blocks.join('\n')}\n${DETAIL_MODAL}` : '';
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -806,16 +876,16 @@ export function buildDashboardHtml(
   <p class="sub">Tuần ${esc(range)} · Cập nhật ${esc(stamp(today))}</p>
   <p class="by">✍️ ${esc(author)} · ${esc(dmy(todayIso))}</p>
 </header>
-<section class="tiles">${tiles}</section>
+<section class="tiles">${tilesHtml}</section>
 <p class="legend">⚪ Chưa làm · 🔵 Đang làm · 🧪 Testing · ⏳ Pending · ✅ ${esc(DASH_DONE_LABEL)} · 🕒 Task dự kiến (sau tuần này / chưa có ngày) · <span class="na">N/A</span> Không có việc trong plan tuần.</p>
 <table class="dash">${THEAD}<tbody>
   ${body}
 </tbody></table>
 <h2>${esc(DASHBOARD_OTHER_LABEL)}</h2>
 ${other}
-<footer>Nguồn: Plan tuần “${esc(plan.title)}” (${esc(range)}), ${data.reportCount} báo cáo ngày trong tuần, danh sách task của Bảng dự án. Trạng thái nhánh lấy mức cao hơn giữa plan và báo cáo ngày.${
+<footer>Nguồn: Plan tuần “${esc(plan.title)}” (${esc(range)}), ${data.reportCount} báo cáo ngày trong tuần, danh sách task của Bảng dự án. Trạng thái nhánh lấy mức cao hơn giữa plan và báo cáo ngày trong tuần. Cột Cập nhật mới nhất lấy báo cáo gần nhất có nhắc tới app, kể cả của tuần trước.${
     detail ? ' Bấm 1 task ở cột Dự kiến để xem chi tiết.' : ''
-  }</footer>
+  }${hasRel ? ' Bấm ô Release tuần này để xem danh sách release.' : ''}</footer>
 </main>
 ${details}
 </body>

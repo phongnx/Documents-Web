@@ -5433,3 +5433,13 @@ a.pl-src:hover { color: var(--primary); text-decoration: underline; }
 .mgr-fcard-b .markdown-body h1, .mgr-fcard-b .markdown-body h2, .mgr-fcard-b .markdown-body h3 { font-size: 15px; margin: 8px 0 4px; border: 0; padding: 0; }
 .mgr-fcard-b .markdown-body h4, .mgr-fcard-b .markdown-body h5, .mgr-fcard-b .markdown-body h6 { font-size: 14px; margin: 8px 0 4px; }
 .mgr-fcard-b .markdown-body a { word-break: break-all; }
+/* Ô thống kê bấm được (Release tuần này → dialog danh sách release). */
+.mgr-tile-btn { font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%; }
+.mgr-tile-btn .kpi-label { color: var(--primary); }
+.mgr-tile-btn:hover, .mgr-tile-btn:focus-visible { border-color: var(--primary); }
+/* Thẻ release trong dialog: dòng app + link trang app, rồi nhánh như cột Việc tuần này. */
+.mgr-rel .mgr-rel-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.mgr-rel-app { font-size: 16px; font-weight: 700; color: var(--text); }
+.mgr-rel-proj { font-size: 14px; font-weight: 400; color: var(--muted); }
+.mgr-rel .mgr-it { padding-top: 4px; }
+.mgr-rel .mgr-it-h b { font-size: 14px; font-weight: 600; }
