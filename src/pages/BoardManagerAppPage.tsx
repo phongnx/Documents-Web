@@ -6,7 +6,7 @@ import { Link, useParams } from 'react-router-dom';
 import { usePm, useReleaseKeys } from '../context/PmContext';
 import BoardNav from '../components/board/BoardNav';
 import TaskEditDialog, { type TaskFormValues } from '../components/board/TaskEditDialog';
-import { MgrItem, MgrTaskRow } from '../components/board/ManagerParts';
+import { MgrItem, MgrLatest, MgrTaskRow } from '../components/board/ManagerParts';
 import { DONE_STATUS, type TaskItem } from '../pmTypes';
 import {
   appTaskGroups,
@@ -14,7 +14,6 @@ import {
   emptyWeekPlan,
   futureDay,
   resolveDashboardRows,
-  shortDay,
 } from '../lib/dashboardExport';
 import { isoLocal } from '../lib/pmDates';
 import { relDate } from '../lib/pmSort';
@@ -172,12 +171,7 @@ export default function BoardManagerAppPage() {
             )}
             {row?.latest && (items.length > 0 || row.reportOnly) && (
               <div className="mgr-card mgr-latest">
-                <span className="mgr-lt-d">Cập nhật mới nhất · {shortDay(row.latest.date)}</span>
-                <ul className="mgr-lt">
-                  {row.latest.lines.map((l, k) => (
-                    <li key={k}>{l}</li>
-                  ))}
-                </ul>
+                <MgrLatest latest={row.latest} prefix="Cập nhật mới nhất · " />
               </div>
             )}
           </section>

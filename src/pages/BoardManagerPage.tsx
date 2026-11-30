@@ -8,7 +8,7 @@ import { usePm, useReleaseKeys } from '../context/PmContext';
 import BoardNav from '../components/board/BoardNav';
 import DashboardExportButton from '../components/board/DashboardExportButton';
 import DashboardRowsDialog from '../components/board/DashboardRowsDialog';
-import { MgrFuture, MgrFutureDialog, MgrItem } from '../components/board/ManagerParts';
+import { MgrFuture, MgrFutureDialog, MgrItem, MgrLatest } from '../components/board/ManagerParts';
 import TaskEditDialog, { type TaskFormValues } from '../components/board/TaskEditDialog';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 import type { TaskItem } from '../pmTypes';
@@ -19,7 +19,6 @@ import {
   DASHBOARD_OTHER_LABEL,
   emptyWeekPlan,
   resolveDashboardRows,
-  shortDay,
   type DashRowData,
 } from '../lib/dashboardExport';
 import { isoLocal } from '../lib/pmDates';
@@ -99,14 +98,7 @@ export default function BoardManagerPage() {
         </td>
         <td className="mgr-c-latest" data-label="Cập nhật mới nhất">
           {!na && row.latest ? (
-            <>
-              <span className="mgr-lt-d">{shortDay(row.latest.date)}</span>
-              <ul className="mgr-lt">
-                {row.latest.lines.map((l, k) => (
-                  <li key={k}>{l}</li>
-                ))}
-              </ul>
-            </>
+            <MgrLatest latest={row.latest} />
           ) : (
             <span className="muted">—</span>
           )}

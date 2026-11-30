@@ -5369,8 +5369,16 @@ a.pl-src:hover { color: var(--primary); text-decoration: underline; }
 .mgr-details summary { cursor: pointer; color: var(--primary); min-height: 24px; }
 .mgr-details ul { margin: 4px 0; padding-left: 18px; }
 .mgr-lt-d { font-size: 12px; color: var(--muted); }
-.mgr-lt { margin: 2px 0 0; padding-left: 16px; font-size: 14px; }
-.mgr-lt li { margin: 2px 0; }
+/* Cập nhật mới nhất: đủ dòng báo cáo, giữ cấp bậc marker (# / - / -> / + / chữ thường). */
+.mgr-lt { list-style: none; margin: 2px 0 0; padding: 0; font-size: 14px; }
+.mgr-lt li { margin: 2px 0; padding-left: 14px; position: relative; }
+.mgr-lt li.l-sec { padding-left: 0; font-weight: 600; margin-top: 6px; }
+.mgr-lt li.l-b::before { content: '•'; position: absolute; left: 3px; color: var(--muted); }
+.mgr-lt li.l-a { color: var(--primary); padding-left: 18px; }
+.mgr-lt li.l-a::before { content: '→'; position: absolute; left: 0; }
+.mgr-lt li.l-s { padding-left: 28px; color: var(--muted); }
+.mgr-lt li.l-s::before { content: '◦'; position: absolute; left: 16px; }
+.mgr-lt-p { font-weight: 600; font-size: 12px; color: var(--muted); margin-top: 8px; }
 .mgr-fut ul { list-style: none; margin: 0; padding: 0; }
 .mgr-fut li { margin: 2px 0; }
 .mgr-fut-d { font-weight: 600; white-space: nowrap; }

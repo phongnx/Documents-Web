@@ -9,10 +9,12 @@ import { statusMeta, type TaskItem, type WorkstreamState } from '../../pmTypes';
 import {
   dashStateLabel,
   futureDay,
+  LATEST_LINE_CLS,
   shortDay,
   taskDate,
   type DashFuture,
   type DashItem,
+  type DashLatest,
   type DashRowData,
 } from '../../lib/dashboardExport';
 import { formatDay } from '../../lib/formatDate';
@@ -65,6 +67,32 @@ export function MgrItem({
         </details>
       )}
       {children}
+    </div>
+  );
+}
+
+/** "Cập nhật mới nhất": ngày + TOÀN BỘ dòng các mục báo cáo khớp, giữ cấp bậc marker
+ *  (# tiêu đề nhánh, - gạch đầu dòng, -> kết quả, + ý con). */
+export function MgrLatest({ latest, prefix }: { latest: DashLatest; prefix?: string }) {
+  const multi = latest.parts.length > 1;
+  return (
+    <div className="mgr-latest-body">
+      <span className="mgr-lt-d">
+        {prefix}
+        {shortDay(latest.date)}
+      </span>
+      {latest.parts.map((p, k) => (
+        <div key={k}>
+          {multi && <div className="mgr-lt-p">{p.project}</div>}
+          <ul className="mgr-lt">
+            {p.lines.map((l, j) => (
+              <li key={j} className={LATEST_LINE_CLS[l.kind]}>
+                {l.text}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </div>
   );
 }

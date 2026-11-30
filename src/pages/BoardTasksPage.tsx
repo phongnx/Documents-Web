@@ -44,6 +44,8 @@ function latest(tasks: TaskItem[]): TaskItem | undefined {
 }
 
 const UNASSIGNED = '_none';
+// Thứ tự cụm platform trên danh sách app (chữ thường để so không phân biệt hoa thường).
+const PLATFORM_ORDER = ['android', 'ios', 'web'];
 
 export default function BoardTasksPage() {
   const { apps, tasks, meta, plans, loading, addApp, addTask, addTaskType } = usePm();
@@ -115,14 +117,25 @@ export default function BoardTasksPage() {
         rows: rows.filter((r) => r.group === g),
       });
     }
-    const platOrder: string[] = [];
+    // Cụm platform xếp CỐ ĐỊNH Android → iOS → Web (không phân biệt hoa thường), platform
+    // khác xếp sau theo chữ cái — không nhảy thứ tự theo app đang chạy. Gom theo khoá chữ
+    // thường ('android' / 'Android' chung 1 cụm), nhãn lấy cách viết gặp đầu tiên.
+    const platKey = (p: string) => (p ?? '').trim().toLowerCase();
+    const platLabel = new Map<string, string>();
     for (const r of rows)
-      if (!r.group && !platOrder.includes(r.platform)) platOrder.push(r.platform);
-    for (const p of platOrder) {
+      if (!r.group && !platLabel.has(platKey(r.platform))) platLabel.set(platKey(r.platform), r.platform);
+    const platRank = (k: string) => {
+      const i = PLATFORM_ORDER.indexOf(k);
+      return i < 0 ? PLATFORM_ORDER.length : i;
+    };
+    const platOrder = [...platLabel.keys()].sort(
+      (a, b) => platRank(a) - platRank(b) || a.localeCompare(b),
+    );
+    for (const k of platOrder) {
       clusters.push({
-        key: `p-${p}`,
-        label: p,
-        rows: rows.filter((r) => !r.group && r.platform === p),
+        key: `p-${k}`,
+        label: platLabel.get(k) ?? k,
+        rows: rows.filter((r) => !r.group && platKey(r.platform) === k),
       });
     }
     return { clusters, noneCount: none.length };

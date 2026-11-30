@@ -30,7 +30,7 @@ import { escHtml as esc, renderItemsHtml } from './planItems';
 import { msWithVersion } from './planExport';
 import { reportsInWeek, suggestFromReports, wsMilestoneDate } from './planProgress';
 import { normName } from './pmText';
-import { parseBody } from './reportFormat';
+import { parseBody, type ReportLine } from './reportFormat';
 import { addDays, mondayOf, weekdayVN } from './pmDates';
 
 /** Folder đích trên Docs (folder "General" Manager chỉ định). */
@@ -40,8 +40,6 @@ export const DASHBOARD_DOC_TITLE = 'Dashboard Apps Mobile Team';
 export const DASHBOARD_OTHER_LABEL = 'Other tasks';
 /** Nhãn trạng thái nhánh đã xong trên dashboard. */
 export const DASH_DONE_LABEL = 'Xong mục tiêu tuần';
-/** Số dòng tối đa của cột "Cập nhật mới nhất" mỗi app. */
-const LATEST_MAX_LINES = 4;
 
 // Khung mặc định theo thứ tự Manager đưa: nhãn + các tên app có thể khớp (khớp tên app
 // chính xác sau khi normName, lấy tên đầu tiên có app chưa archive).
@@ -139,6 +137,16 @@ export interface DashFuture {
   date: string;
   note: string;
 }
+/** 1 mục (dự án) của báo cáo ngày khớp với dòng — đủ mọi dòng đã phân loại theo marker. */
+export interface DashLatestPart {
+  project: string;
+  lines: ReportLine[];
+}
+export interface DashLatest {
+  date: string;
+  /** Nhiều mục khớp (VD dòng khung gán 2 app) → hiện đủ, mỗi mục có tên dự án làm tiêu đề. */
+  parts: DashLatestPart[];
+}
 export interface DashRowData {
   label: string;
   /** App đã gán (đã bỏ app archive / đã xoá); rỗng = dòng chưa gán app / dự án nhập tay. */
@@ -146,7 +154,8 @@ export interface DashRowData {
   appNames: string[];
   items: DashItem[];
   future: DashFuture[];
-  latest: { date: string; lines: string[] } | null;
+  /** Báo cáo gần nhất trong tuần có nhắc tới dòng: TOÀN BỘ nội dung các mục khớp (giữ marker). */
+  latest: DashLatest | null;
   /** Không có nhánh plan nhưng báo cáo ngày trong tuần có nhắc tới. */
   reportOnly: boolean;
 }
@@ -377,17 +386,13 @@ export function buildDashboardData(input: BuildInput): DashboardData {
     if (row.items.length === 0 && !row.reportOnly) continue;
     const k = keys.get(row)!;
     for (const r of desc) {
-      const rp = (r.projects ?? []).find(
-        (p) => (p.appId && k.ids.has(p.appId)) || k.names.has(normName(p.name)),
-      );
-      if (!rp) continue;
-      const lines = parseBody(rp.body);
-      const arrows = lines.filter((l) => l.kind === 'arrow');
-      const pick = (arrows.length ? arrows : lines.filter((l) => l.kind === 'bullet'))
-        .slice(0, LATEST_MAX_LINES)
-        .map((l) => l.text);
-      if (pick.length) {
-        row.latest = { date: r.date, lines: pick };
+      // Mọi mục của báo cáo này khớp dòng (theo app id hoặc tên); mục trống bỏ qua.
+      const parts = (r.projects ?? [])
+        .filter((p) => (p.appId && k.ids.has(p.appId)) || k.names.has(normName(p.name)))
+        .map((p) => ({ project: p.name.trim(), lines: parseBody(p.body) }))
+        .filter((p) => p.lines.length > 0);
+      if (parts.length) {
+        row.latest = { date: r.date, parts };
         break;
       }
     }
@@ -602,6 +607,28 @@ const DETAIL_MODAL = `<div class="fdm" id="fdm" hidden><div class="fdm-box" role
 })();
 </script>`;
 
+/** Class CSS theo loại dòng báo cáo (dùng chung tên với web: l-sec/l-b/l-a/l-s/l-t). */
+export const LATEST_LINE_CLS = {
+  section: 'l-sec',
+  bullet: 'l-b',
+  arrow: 'l-a',
+  sub: 'l-s',
+  text: 'l-t',
+} as const;
+
+// Cột "Cập nhật mới nhất": ngày + TOÀN BỘ dòng của các mục khớp, giữ cấp bậc marker.
+function latestHtml(lt: DashLatest): string {
+  const multi = lt.parts.length > 1;
+  return `<div class="lt-d">${esc(shortDay(lt.date))}</div>${lt.parts
+    .map(
+      (p) =>
+        `${multi ? `<div class="lt-p">${esc(p.project)}</div>` : ''}<ul class="lt">${p.lines
+          .map((l) => `<li class="${LATEST_LINE_CLS[l.kind]}">${esc(l.text)}</li>`)
+          .join('')}</ul>`,
+    )
+    .join('')}`;
+}
+
 function rowHtml(row: DashRowData, index: number, isOther: boolean, detail?: DashDetail): string {
   const key = `${isOther ? 'o' : 'r'}-${index}`;
   const na = row.items.length === 0 && !row.reportOnly;
@@ -615,11 +642,7 @@ function rowHtml(row: DashRowData, index: number, isOther: boolean, detail?: Das
     : row.reportOnly
       ? '<span class="ro">Chỉ có trong báo cáo ngày</span>'
       : row.items.map((it) => itemHtml(it, isOther && it.project !== row.label)).join('\n    ');
-  const latest = row.latest
-    ? `<div class="lt-d">${esc(shortDay(row.latest.date))}</div><ul class="lt">${row.latest.lines
-        .map((l) => `<li>${esc(l)}</li>`)
-        .join('')}</ul>`
-    : '<span class="muted">—</span>';
+  const latest = row.latest ? latestHtml(row.latest) : '<span class="muted">—</span>';
   return `<tr class="${na ? 'is-na' : ''}">
     <td class="c-no" data-label="#">${index + 1}</td>
     <td class="c-app" data-label="App">${appCell}</td>
@@ -682,9 +705,17 @@ details{font-size:13px}
 summary{cursor:pointer;color:var(--accent)}
 details ul{margin:4px 0;padding-left:18px}
 .lt-d{font-size:12px;color:var(--muted)}
-.lt,.fut{margin:2px 0 0;padding-left:16px}
-.lt li,.fut li{margin:2px 0}
-.fut{list-style:none;padding-left:0}
+.fut li{margin:2px 0}
+.fut{list-style:none;padding-left:0;margin:2px 0 0}
+.lt{list-style:none;padding:0;margin:2px 0 0}
+.lt li{margin:2px 0;padding-left:14px;position:relative}
+.lt li.l-sec{padding-left:0;font-weight:600;margin-top:6px}
+.lt li.l-b::before{content:"•";position:absolute;left:3px;color:var(--muted)}
+.lt li.l-a{color:var(--accent);padding-left:18px}
+.lt li.l-a::before{content:"→";position:absolute;left:0}
+.lt li.l-s{padding-left:28px;color:var(--muted)}
+.lt li.l-s::before{content:"◦";position:absolute;left:16px}
+.lt-p{font-weight:600;font-size:12px;color:var(--muted);margin-top:8px}
 .fut-d{font-weight:600;white-space:nowrap}
 .fut-d.is-nodate{font-weight:500;color:var(--muted)}
 .fut-btn{display:block;width:100%;text-align:left;border:0;background:none;color:inherit;font:inherit;padding:4px 6px;margin:0 -6px;border-radius:6px;cursor:pointer;min-height:32px}
