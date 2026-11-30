@@ -66,6 +66,9 @@ export interface PmMeta {
 export interface DashboardRow {
   label: string;
   appIds: string[];
+  /** Tên dự án trên trang Manager (task.tohapp.com) — phải nằm trong danh mục MANAGER_PROJECTS;
+   *  thiếu / không hợp lệ thì lấy mặc định theo nhãn dòng, không có thì "Others". */
+  mgrName?: string;
 }
 
 /** Loại milestone mặc định (không cho xóa 2 loại gốc này). */

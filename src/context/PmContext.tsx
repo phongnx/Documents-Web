@@ -480,6 +480,7 @@ export function PmProvider({ children }: { children: ReactNode }) {
               dashboardRows: val.dashboardRows.map((r) => ({
                 label: r.label ?? '',
                 appIds: r.appIds ?? [],
+                ...(r.mgrName ? { mgrName: r.mgrName } : {}),
               })),
             }
           : {}),

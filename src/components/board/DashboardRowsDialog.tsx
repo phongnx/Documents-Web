@@ -1,11 +1,16 @@
 // Dialog sửa khung dashboard Manager (users/{uid}/pm/meta/dashboardRows): thứ tự dòng, nhãn,
-// app gán vào từng dòng. Chưa cấu hình → hiện khung mặc định (gán app theo tên). App không nằm
+// app gán vào từng dòng, tên dự án trên trang Manager (dùng khi "Copy cho trang Manager"). Chưa cấu hình → hiện khung mặc định (gán app theo tên). App không nằm
 // trong dòng nào sẽ vào mục "Other tasks" khi export.
 import { useMemo, useState } from 'react';
 import { usePm } from '../../context/PmContext';
 import KpiDialog from './KpiDialog';
 import { IcChevronDown, IcChevronUp, IcClose, IcPlus, IcRules, IcTrash, IcUndo } from './ksumIcons';
-import { defaultDashboardRows, resolveDashboardRows } from '../../lib/dashboardExport';
+import {
+  defaultDashboardRows,
+  MANAGER_PROJECTS,
+  mgrNameOf,
+  resolveDashboardRows,
+} from '../../lib/dashboardExport';
 import type { DashboardRow } from '../../pmTypes';
 
 export default function DashboardRowsDialog({ onClose }: { onClose: () => void }) {
@@ -36,8 +41,9 @@ export default function DashboardRowsDialog({ onClose }: { onClose: () => void }
     });
 
   const save = () => {
+    // Lưu tên Manager đang hiển thị (đã tính mặc định) để đổi nhãn dòng sau này không làm lệch.
     const cleaned = rows
-      .map((r) => ({ label: r.label.trim(), appIds: r.appIds }))
+      .map((r) => ({ label: r.label.trim(), appIds: r.appIds, mgrName: mgrNameOf(r) }))
       .filter((r) => r.label);
     updateDashboardRows(cleaned.length ? cleaned : null);
     onClose();
@@ -132,6 +138,27 @@ export default function DashboardRowsDialog({ onClose }: { onClose: () => void }
                     ))}
                   </select>
                 )}
+                {/* Tên dự án khi copy plan tuần sang trang Manager (Paste Excel / Sheets). */}
+                <label className="dash-row-mgr">
+                  <span>Trang Manager</span>
+                  <select
+                    className="kml-input"
+                    value={mgrNameOf(r)}
+                    aria-label={`Tên dự án trên trang Manager của dòng ${r.label}`}
+                    onChange={(e) =>
+                      edit((list) => {
+                        list[i].mgrName = e.target.value;
+                        return list;
+                      })
+                    }
+                  >
+                    {MANAGER_PROJECTS.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
               <div className="dash-row-act">
                 <button

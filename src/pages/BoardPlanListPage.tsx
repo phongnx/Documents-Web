@@ -36,6 +36,7 @@ import { addDays, currentWeek, isoLocal, isoWeek, mondayOf, weekdayVN } from '..
 import { buildAutoPlan } from '../lib/planAutofill';
 import { buildReleaseDoneText, releasedInWeek } from '../lib/planProgress';
 import { downloadTextFile } from '../lib/downloadHelpers';
+import { buildManagerPasteText, resolveDashboardRows } from '../lib/dashboardExport';
 
 // Số chip "Nhảy tới tháng" và số tuần gần nhất hiện trên rail.
 const MONTH_CHIPS = 6;
@@ -373,6 +374,36 @@ export default function BoardPlanListPage() {
       notify({ text: `Trình duyệt chặn copy, đã tải file ${fileName}` });
     }
   };
+  // Copy plan sang trang Manager (task.tohapp.com/mobile.php → Paste Excel / Sheets): mỗi nhánh
+  // 1 dòng 4 cột, tên dự án theo cột "Trang Manager" của Khung app.
+  const onCopyManager = async (p: WeeklyPlan) => {
+    setMenu(null);
+    const res = buildManagerPasteText({
+      plan: p,
+      tasks,
+      apps,
+      rows: resolveDashboardRows(meta.dashboardRows, apps),
+      releaseKeys,
+    });
+    if (!res) {
+      notify({ text: `Plan tuần ${weekRange(p)} chưa có nhánh nào` });
+      return;
+    }
+    // Trang Manager chỉ nhập cho tuần hiện tại → nhắc khi copy plan tuần khác.
+    const notes = [
+      weekOf(p) !== thisMon ? `plan tuần ${weekRange(p)}, không phải tuần này` : '',
+      res.others ? `${res.others} dòng vào Others` : '',
+    ].filter(Boolean);
+    const tail = notes.length ? ` · Lưu ý: ${notes.join(', ')}` : '';
+    try {
+      await navigator.clipboard.writeText(res.text);
+      notify({ text: `Đã copy ${res.count} dòng cho trang Manager${tail}` });
+    } catch {
+      const fileName = `manager_plan_${p.weekStart || 'plan'}.txt`;
+      downloadTextFile(fileName, res.text, 'text/plain');
+      notify({ text: `Trình duyệt chặn copy, đã tải file ${fileName}${tail}` });
+    }
+  };
   const doDelete = async (p: WeeklyPlan) => {
     setDelTarget(null);
     // Xoá plan đang xem → chuyển sang plan kế bên (cũ hơn, hết thì mới hơn).
@@ -439,7 +470,20 @@ export default function BoardPlanListPage() {
               </span>
             </button>
           )}
-          {withEdit && <div className="kml-menu-sep" />}
+          {/* Hiện cả ở menu khung xem trước (màn rộng) — thanh tiêu đề đã có Copy release. */}
+          <button
+            type="button"
+            className="kml-menu-item"
+            role="menuitem"
+            onClick={() => void onCopyManager(p)}
+          >
+            <IcCopy size={18} />
+            <span>
+              <span>Copy cho trang Manager</span>
+              <small>{planStats(p, releaseKeys).ws} nhánh · dán vào Paste Excel / Sheets</small>
+            </span>
+          </button>
+          <div className="kml-menu-sep" />
           <button
             type="button"
             className="kml-menu-item is-danger"

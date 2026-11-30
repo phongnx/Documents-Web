@@ -5311,6 +5311,9 @@ a.pl-src:hover { color: var(--primary); text-decoration: underline; }
 .dash-row-empty { color: var(--muted); font-size: 13px; }
 .dash-row-act { display: flex; }
 .dash-row-outside { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
+/* Tên dự án trên trang Manager: xuống dòng riêng trong ô app, nhãn nhỏ + select. */
+.dash-row-mgr { flex-basis: 100%; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.dash-row-mgr select { height: 36px; width: auto; max-width: 220px; font-size: 13px; color: var(--text); }
 @media (max-width: 719px) {
   .dash-row { grid-template-columns: 28px minmax(0, 1fr) auto; }
   .dash-row-apps { grid-column: 2 / -1; grid-row: 2; }
