@@ -5323,3 +5323,79 @@ a.pl-src:hover { color: var(--primary); text-decoration: underline; }
   .k-dialog-f:has(.dash-exp-rows) { flex-wrap: wrap; }
   .k-dialog-f .dash-exp-rows { flex-basis: 100%; justify-content: flex-start; }
 }
+
+/* ---------- TaskID trang Manager (ManagerTaskIdDialog) ---------- */
+.mti-help, .mrp-help { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+.mti-paste { width: 100%; min-height: 72px; resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.mti-read { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.mti-read.is-warn { color: var(--warn); }
+.mti-rows { list-style: none; margin: 12px 0; padding: 0; display: grid; }
+.mti-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 12px; align-items: center;
+  padding: 8px 0; border-bottom: 1px solid var(--border);
+}
+.mti-ws { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.mti-ws small { color: var(--muted); font-size: 12px; }
+.mti-sel { height: 40px; font-size: 13px; }
+.mti-sel.is-empty, .mrp-f select.is-empty { color: var(--muted); }
+.mti-note {
+  display: flex; gap: 8px; align-items: flex-start; margin: 8px 0 0; padding: 8px 10px;
+  border: 1px solid var(--warn-border); background: var(--warn-bg); border-radius: 8px; font-size: 13px;
+}
+.mti-note > svg { flex: none; margin-top: 2px; color: var(--warn); }
+.mti-note.is-err { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger); }
+@media (max-width: 599px) {
+  .mti-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}
+
+/* ---------- Copy báo cáo ngày cho trang Manager (ManagerReportDialog) ---------- */
+.k-dialog-f .mrp-map { margin-right: auto; }
+.mrp-empty { margin: 0; }
+.mrp-rows { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.mrp-row { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; }
+.mrp-row.is-off { opacity: 0.6; }
+.mrp-row-h { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; overflow-wrap: anywhere; }
+.mrp-row-h span { color: var(--muted); }
+.mrp-row-h .mrp-tag { font-size: 12px; padding: 0 8px; border-radius: 999px; }
+.mrp-tag.is-warn { color: var(--warn); background: var(--warn-bg); }
+.mrp-row-f { display: grid; grid-template-columns: minmax(0, 1.4fr) 96px minmax(0, 1fr); gap: 8px; }
+.mrp-f { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); min-width: 0; }
+.mrp-f .kml-input { height: 36px; font-size: 13px; color: var(--text); }
+.mrp-f .kml-input.is-err { border-color: var(--danger); }
+.mrp-text {
+  margin: 0; padding: 8px 10px; max-height: 160px; overflow: auto; border-radius: 8px;
+  background: color-mix(in srgb, var(--border) 35%, transparent);
+  font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.mrp-err { margin: 0; color: var(--danger); font-size: 12px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.mrp-val { font-size: 13px; font-weight: 500; color: var(--text); min-height: 36px; display: flex; align-items: center; overflow-wrap: anywhere; }
+.mrp-val small { color: var(--muted); font-weight: 400; margin-left: 2px; }
+.mrp-val.is-err { color: var(--danger); }
+.mrp-val.is-empty { color: var(--muted); font-weight: 400; }
+.kml-btn.mrp-edit { height: 28px; padding: 0 8px; font-size: 13px; }
+
+/* ---------- Form Tiến độ dưới ô nội dung dự án (ReportProgressForm) ---------- */
+.rpg { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); display: grid; gap: 6px; }
+.rpg-h { font-size: 12px; font-weight: 600; color: var(--muted); }
+.rpg-row { display: grid; grid-template-columns: minmax(0, 1fr) 88px minmax(0, 1.2fr); gap: 8px; align-items: center; }
+.rpg-sec { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+.rpg-sec b { font-weight: 500; }
+.rpg-sec small { color: var(--muted); font-size: 12px; }
+.rpg-pct { display: flex; align-items: center; gap: 4px; color: var(--muted); }
+.rpg-pct .kml-input { height: 36px; width: 64px; text-align: right; }
+.rpg-bl.kml-input { height: 36px; font-size: 13px; }
+.rpg-dup { margin: 0; font-size: 12px; color: var(--warn); }
+@media (max-width: 599px) {
+  .rpg-row { grid-template-columns: minmax(0, 1fr) 88px; }
+  .rpg-bl { grid-column: 1 / -1; }
+}
+.mrp-sum { margin: 12px 0 0; font-weight: 500; }
+.mrp-silent { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+@media (max-width: 599px) {
+  .mrp-row-f { grid-template-columns: 96px minmax(0, 1fr); }
+  .mrp-f-id { grid-column: 1 / -1; }
+}
+@media (max-width: 519px) {
+  .k-dialog-f:has(.mrp-map) { flex-wrap: wrap; }
+  .k-dialog-f .mrp-map { flex-basis: 100%; justify-content: flex-start; }
+}

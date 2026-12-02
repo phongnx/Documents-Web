@@ -16,6 +16,7 @@ import ReportBodyEditor from '../components/board/ReportBodyEditor';
 import ReportAppPicker from '../components/board/ReportAppPicker';
 import ReportSortDialog from '../components/board/ReportSortDialog';
 import ReportPopMenu from '../components/board/ReportPopMenu';
+import ManagerReportDialog from '../components/board/ManagerReportDialog';
 import ReportSyncChip, {
   sectionChipView,
   wholeChipView,
@@ -45,8 +46,16 @@ import {
   IcTrash,
   IcWarn,
 } from '../components/board/ksumIcons';
-import { buildReportText, formatDateVi, formatDayMonth, projectBodyText, roman } from '../lib/reportFormat';
-import { reportSyncPreview } from '../lib/planProgress';
+import {
+  buildReportText,
+  cleanProgress,
+  formatDateVi,
+  formatDayMonth,
+  projectBodyText,
+  roman,
+} from '../lib/reportFormat';
+import { reportChunksForPlan, reportSyncPreview } from '../lib/planProgress';
+import ReportProgressForm from '../components/board/ReportProgressForm';
 import { downloadTextFile } from '../lib/downloadHelpers';
 import { suggestAppId } from '../lib/pmText';
 import { isoLocal, weekdayVN } from '../lib/pmDates';
@@ -73,16 +82,25 @@ function toData(f: ReportForm): ReportData {
   return {
     title: f.title,
     date: f.date,
-    projects: f.projects.map((p) => ({
-      name: p.name,
-      ...(p.appId ? { appId: p.appId } : {}),
-      body: p.body,
-    })),
+    projects: f.projects.map((p) => {
+      const progress = cleanProgress(p);
+      return {
+        name: p.name,
+        ...(p.appId ? { appId: p.appId } : {}),
+        body: p.body,
+        ...(progress ? { progress } : {}),
+      };
+    }),
   };
 }
 
+// Form Tiến độ so sau khi chuẩn hoá (gõ rồi xoá trắng / mục của dòng # đã xoá không tính là sửa).
+const progressSig = (p: ReportProject) => JSON.stringify(cleanProgress(p) ?? []);
 const sameProject = (a: ReportProject, b: ReportProject) =>
-  a.name === b.name && a.body === b.body && (a.appId ?? '') === (b.appId ?? '');
+  a.name === b.name &&
+  a.body === b.body &&
+  (a.appId ?? '') === (b.appId ?? '') &&
+  progressSig(a) === progressSig(b);
 
 const BODY_PLACEHOLDER = '# Android:\n- Nội dung công việc\n-> Kết quả / mốc\n+ Mục con';
 
@@ -123,6 +141,8 @@ function ReportEditor({ id }: { id: string }) {
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [dupAsk, setDupAsk] = useState<{ app: AppItem; name: string } | null>(null);
   const [dragK, setDragK] = useState<string | null>(null);
+  // Dialog Copy cho trang Manager (Import báo cáo ngày) — dùng bản đang sửa.
+  const [mgrOpen, setMgrOpen] = useState(false);
 
   const keySeq = useRef(0);
   const nameRefs = useRef(new Map<string, HTMLInputElement>());
@@ -374,6 +394,8 @@ function ReportEditor({ id }: { id: string }) {
     ? `${formatDayMonth(syncPlan.weekStart)} – ${formatDayMonth(syncPlan.weekEnd)}`
     : '';
   const syncs = syncPlan ? reportSyncPreview(syncPlan, form.projects) : [];
+  // Các phần của form Tiến độ (cùng luật tách với Copy cho trang Manager).
+  const chunks = reportChunksForPlan(syncPlan, form.projects);
   const openDatePicker = () => {
     const el = dateRef.current;
     if (!el) return;
@@ -672,6 +694,12 @@ function ReportEditor({ id }: { id: string }) {
             goalLines={sync?.goalLines}
             syncDesc={syncDesc}
           />
+          <ReportProgressForm
+            project={p}
+            chunks={chunks.filter((c) => c.ri === i)}
+            plan={syncPlan}
+            onChange={(progress) => setProject(k, { progress })}
+          />
         </div>
       </section>
     );
@@ -871,6 +899,19 @@ function ReportEditor({ id }: { id: string }) {
                       <button
                         type="button"
                         className="kml-menu-item"
+                        onClick={() => {
+                          setMenuFor(null);
+                          setMgrOpen(true);
+                        }}
+                      >
+                        <IcCopy size={18} />
+                        <span>
+                          <span>Copy cho trang Manager</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="kml-menu-item"
                         disabled={form.projects.length < 2}
                         onClick={() => {
                           setMenuFor(null);
@@ -891,6 +932,10 @@ function ReportEditor({ id }: { id: string }) {
                 <button type="button" className="kml-btn kml-btn-text" onClick={onExport}>
                   <IcDownload size={16} />
                   Tải .txt
+                </button>
+                <button type="button" className="kml-btn kml-btn-text" onClick={() => setMgrOpen(true)}>
+                  <IcCopy size={16} />
+                  Cho Manager
                 </button>
                 <button type="button" className="kml-btn kml-btn-outlined" onClick={onCopy}>
                   <IcCopy size={16} />
@@ -1068,6 +1113,18 @@ function ReportEditor({ id }: { id: string }) {
         </KpiDialog>
       )}
 
+      {mgrOpen && (
+        <ManagerReportDialog
+          report={full}
+          unsaved={dirty}
+          onClose={() => setMgrOpen(false)}
+          onEdit={() => {
+            setMgrOpen(false);
+            setTab('edit');
+          }}
+          onNotify={(text, error) => notify({ text, ...(error ? { kind: 'error' as const } : {}) })}
+        />
+      )}
       <EstSnackbar notice={notice} onClose={() => notify(null)} />
     </div>
   );

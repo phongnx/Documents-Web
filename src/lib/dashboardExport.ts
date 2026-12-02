@@ -15,9 +15,11 @@ import { parseItemLines } from './planItems';
 import { msWithVersion } from './planExport';
 import { FIRST_BUILD_LABEL, wsFirstBuild, wsMilestoneDate } from './planProgress';
 import { normName } from './pmText';
+import { fold } from './reportFormat';
 
-/** Danh mục dự án của trang Manager (task.tohapp.com/mobile.php, đọc 30/11/2026). Ô Dự án
- *  trên trang đó chỉ nhận đúng các tên này — tên khác bị báo đỏ "Không có trong danh mục". */
+/** Danh mục dự án của trang Manager (task.tohapp.com/mobile.php, đọc lại 02/12/2026: thêm
+ *  Android Note Diary, Web Sincos). Ô Dự án trên trang đó chỉ nhận đúng các tên này — tên khác
+ *  bị báo đỏ "Không có trong danh mục". */
 export const MANAGER_PROJECTS = [
   'Android Applock',
   'Android Calc1',
@@ -27,6 +29,7 @@ export const MANAGER_PROJECTS = [
   'Android ManyAI',
   'Android Music1',
   'Android Music2',
+  'Android Note Diary',
   'Android Outlook',
   'Android Period',
   'Android QR',
@@ -40,6 +43,7 @@ export const MANAGER_PROJECTS = [
   'iOS VPN',
   'iOS Weather365',
   'Others',
+  'Web Sincos',
 ] as const;
 export const MANAGER_OTHERS = 'Others';
 
@@ -62,7 +66,7 @@ const DEFAULT_ROWS: { label: string; names: string[]; mgr: string }[] = [
   { label: 'QRCode', names: ['QRCode'], mgr: 'Android QR' },
   { label: 'Period', names: ['Period Tracker', 'Period'], mgr: 'Android Period' },
   { label: 'ManyAI', names: ['Android ManyAI', 'ManyAI'], mgr: 'Android ManyAI' },
-  { label: 'Note Diary', names: ['Note Diary'], mgr: MANAGER_OTHERS },
+  { label: 'Note Diary', names: ['Note Diary'], mgr: 'Android Note Diary' },
   { label: 'Android Sincos Calculator', names: ['Android SinCos Calculator'], mgr: 'Android Sincos' },
   { label: 'iOS Sincos Calculator', names: ['iOS SinCos Calculator'], mgr: 'iOS Sincos' },
   { label: 'iOS Weather365', names: ['iOS Weather365'], mgr: 'iOS Weather365' },
@@ -71,7 +75,7 @@ const DEFAULT_ROWS: { label: string; names: string[]; mgr: string }[] = [
   {
     label: 'Web Sincos Calculator',
     names: ['FL CalcAI - Web', 'Web SinCos Calculator'],
-    mgr: MANAGER_OTHERS,
+    mgr: 'Web Sincos',
   },
 ];
 
@@ -203,6 +207,35 @@ export function buildManagerPasteText(input: {
   releaseKeys: Set<string>;
 }): ManagerPaste | null {
   const { plan, tasks, apps, rows, releaseKeys } = input;
+  const out = mgrPlanWorkstreams({ plan, tasks, apps, rows }).map(({ pr, w, mgrName }) => {
+    const iso = wsMilestoneDate(plan, pr, w, tasks, apps, releaseKeys) || plan.weekEnd;
+    return [mgrName, mgrInfo(w), dmy(iso), mgrGoal(w, tasks, releaseKeys)];
+  });
+  if (out.length === 0) return null;
+  const others = out.filter((cells) => cells[0] === MANAGER_OTHERS).length;
+  const text = [MGR_HEADER, ...out].map((cells) => cells.map(mgrCell).join('\t')).join('\n');
+  return { text, count: out.length, others };
+}
+
+export interface MgrPlanWs {
+  pi: number;
+  wi: number;
+  pr: PlanProject;
+  w: PlanWorkstream;
+  /** Tên dự án trên trang Manager (theo Khung app; ngoài khung → Others). */
+  mgrName: string;
+}
+
+/** Các nhánh của plan theo đúng thứ tự dòng khi Copy cho trang Manager (thứ tự Khung app, Others
+ *  cuối, cùng dòng khung giữ thứ tự plan) kèm tên dự án Manager. Dùng chung cho copy plan và ghép
+ *  TaskID — thứ tự này cũng là thứ tự trang Manager cấp TaskID khi dán plan. */
+export function mgrPlanWorkstreams(input: {
+  plan: WeeklyPlan;
+  tasks: TaskItem[];
+  apps: AppItem[];
+  rows: DashboardRow[];
+}): MgrPlanWs[] {
+  const { plan, tasks, apps, rows } = input;
   const appById = new Map(apps.map((a) => [a.id, a]));
   const taskById = new Map(tasks.map((t) => [t.id, t]));
   // Dòng khung của app (app trùng nhiều dòng → dòng đầu) và theo tên (nhãn + tên app) cho dự án nhập tay.
@@ -217,28 +250,139 @@ export function buildManagerPasteText(input: {
     }
   });
 
-  const out: { order: number; seq: number; cells: string[] }[] = [];
-  let others = 0;
-  (plan.projects ?? []).forEach((pr) => {
-    for (const w of pr.workstreams ?? []) {
+  const out: (MgrPlanWs & { order: number; seq: number })[] = [];
+  (plan.projects ?? []).forEach((pr, pi) => {
+    (pr.workstreams ?? []).forEach((w, wi) => {
       const appId = appOfWs(pr, w, taskById);
       const ri = (appId !== undefined ? rowOfApp.get(appId) : undefined) ?? rowOfName.get(normName(pr.name));
-      const name = ri !== undefined ? mgrNameOf(rows[ri]) : MANAGER_OTHERS;
-      if (name === MANAGER_OTHERS) others++;
-      const iso = wsMilestoneDate(plan, pr, w, tasks, apps, releaseKeys) || plan.weekEnd;
-      const goal = mgrGoal(w, tasks, releaseKeys);
+      const mgrName = ri !== undefined ? mgrNameOf(rows[ri]) : MANAGER_OTHERS;
       out.push({
+        pi,
+        wi,
+        pr,
+        w,
+        mgrName,
         // Others xuống cuối; trong cùng dòng khung giữ thứ tự plan.
-        order: name === MANAGER_OTHERS ? Number.MAX_SAFE_INTEGER : (ri ?? 0),
+        order: mgrName === MANAGER_OTHERS ? Number.MAX_SAFE_INTEGER : (ri ?? 0),
         seq: out.length,
-        cells: [name, mgrInfo(w), dmy(iso), goal],
       });
-    }
+    });
   });
-  if (out.length === 0) return null;
   out.sort((a, b) => a.order - b.order || a.seq - b.seq);
-  const text = [MGR_HEADER, ...out.map((r) => r.cells)]
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  return out.map(({ order, seq, ...rest }) => rest);
+}
+
+// ---------- TaskID trang Manager (Import báo cáo ngày) ----------
+
+/** TaskID trang Manager: '<team>-<yyyymmdd>-<số>' (VD 'mobile-20261130-009'). */
+export const MGR_TASKID_RE = /^[a-z0-9-]+-\d{8}-\d+$/i;
+
+export interface MgrTemplateTask {
+  /** Tên dự án trên trang Manager. */
+  project: string;
+  id: string;
+}
+
+// Nhãn 'Dự án/Sản phẩm' → 'duansanpham' (bỏ dấu, chữ thường, chỉ giữ chữ/số).
+const labelKey = (s: string) => fold(s).replace(/[^a-z0-9]+/g, '');
+
+// Bỏ ngoặc kép bọc ô kiểu Excel.
+const unquote = (s: string) => s.trim().replace(/^"([\s\S]*)"$/, '$1').replace(/""/g, '"').trim();
+
+/** Đọc nội dung nút "Copy mẫu" của Import báo cáo ngày (cả dạng Excel 5 cột lẫn dạng Text
+ *  "Dự án/Sản phẩm: … / TaskID: …"). TaskID trùng chỉ lấy lần đầu. */
+export function parseMgrTemplate(input: string): MgrTemplateTask[] {
+  const out: MgrTemplateTask[] = [];
+  const seen = new Set<string>();
+  const push = (project: string, id: string) => {
+    const k = id.toLowerCase();
+    if (!MGR_TASKID_RE.test(id) || seen.has(k)) return;
+    seen.add(k);
+    out.push({ project: project.trim(), id });
+  };
+  let lastProject = '';
+  for (const line of (input ?? '').replace(/^﻿/, '').replace(/\r/g, '').split('\n')) {
+    if (line.includes('\t')) {
+      // Dạng Excel: tìm ô là TaskID; dự án = ô ngay trước (mẫu mới) hoặc ô ngay sau (mẫu cũ).
+      const cells = line.split('\t').map(unquote);
+      const i = cells.findIndex((c) => MGR_TASKID_RE.test(c));
+      if (i < 0) continue;
+      const project = i > 0 ? cells[i - 1] : (cells[i + 1] ?? '');
+      push(MGR_TASKID_RE.test(project) ? '' : project, cells[i]);
+      continue;
+    }
+    // Dạng Text: 'Dự án/Sản phẩm: X' rồi 'TaskID: Y'. Nhãn so sau khi bỏ dấu (normName bỏ mất
+    // chữ có dấu nên không dùng được ở đây).
+    const m = line.match(/^\s*([^:]+):\s*(.*)$/);
+    if (!m) continue;
+    const label = labelKey(m[1]);
+    const value = m[2].trim();
+    if (['duansanpham', 'duansp', 'duan', 'sanpham', 'project'].includes(label)) lastProject = value;
+    else if (['taskid', 'id'].includes(label)) push(lastProject, value);
+  }
+  return out;
+}
+
+/** Thứ Hai của tuần trong TaskID ('mobile-20261130-009' → '2026-11-30'); '' nếu không đọc được. */
+export function mgrTaskWeek(id: string): string {
+  const m = id.match(/-(\d{4})(\d{2})(\d{2})-\d+$/);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
+}
+
+const taskSeq = (id: string) => Number(id.match(/-(\d+)$/)?.[1] ?? 0);
+
+/** Gợi ý TaskID cho từng nhánh (khoá 'pi:wi'): nhánh đã ghép TaskID còn trong mẫu thì giữ; còn
+ *  lại ghép theo tên dự án Manager, nhiều task cùng dự án thì lần lượt theo thứ tự nhánh ↔ số
+ *  TaskID tăng dần (thứ tự trang Manager cấp khi dán plan). Nhánh không còn TaskID nào → ''. */
+export function autoAssignMgrTaskIds(
+  list: MgrPlanWs[],
+  template: MgrTemplateTask[],
+): Map<string, string> {
+  const out = new Map<string, string>();
+  const known = new Set(template.map((t) => t.id));
+  const used = new Set<string>();
+  for (const x of list) {
+    const id = x.w.mgrTaskId;
+    if (id && known.has(id) && !used.has(id)) {
+      out.set(`${x.pi}:${x.wi}`, id);
+      used.add(id);
+    }
+  }
+  const pool = new Map<string, string[]>();
+  for (const t of [...template].sort((a, b) => taskSeq(a.id) - taskSeq(b.id))) {
+    if (used.has(t.id)) continue;
+    const k = normName(t.project);
+    if (!pool.has(k)) pool.set(k, []);
+    pool.get(k)!.push(t.id);
+  }
+  for (const x of list) {
+    const key = `${x.pi}:${x.wi}`;
+    if (out.has(key)) continue;
+    out.set(key, pool.get(normName(x.mgrName))?.shift() ?? '');
+  }
+  return out;
+}
+
+/** Dòng tiêu đề Import báo cáo ngày (mẫu 5 cột của trang Manager). */
+const MGR_REPORT_HEADER = ['Dự án/Sản phẩm', 'TaskID', 'Tiến độ', 'Đầu việc', 'Vướng mắc'];
+/** Giới hạn mỗi ô Đầu việc / Vướng mắc của trang Manager. */
+export const MGR_REPORT_MAX = 2500;
+
+export interface MgrReportRow {
+  project: string;
+  id: string;
+  pct: number;
+  result: string;
+  blocker: string;
+}
+
+/** Nội dung dán vào Import báo cáo ngày (định dạng Excel / Google Sheets), có dòng tiêu đề. */
+export function buildManagerReportText(rows: MgrReportRow[]): string {
+  return [
+    MGR_REPORT_HEADER,
+    ...rows.map((r) => [r.project, r.id, String(r.pct), r.result, r.blocker]),
+  ]
     .map((cells) => cells.map(mgrCell).join('\t'))
     .join('\n');
-  return { text, count: out.length, others };
 }

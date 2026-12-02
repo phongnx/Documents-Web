@@ -60,6 +60,7 @@ import {
 } from '../estTypes';
 import { isoLocal, weekdayVN } from '../lib/pmDates';
 import { normName } from '../lib/pmText';
+import { cleanProgress } from '../lib/reportFormat';
 import { dedupTimeline, timelineRowHasVersion, tokensOf } from '../lib/planProgress';
 import { taskLines } from '../lib/planAutofill';
 
@@ -254,6 +255,12 @@ interface PmState {
     planId: string,
     updates: { pi: number; wi: number; state?: WorkstreamState; progress?: number }[],
   ) => void;
+  /** Ghi TaskID trang Manager cho các nhánh (null = bỏ ghép). `title` để chặn ghi nhầm nhánh khi
+   *  plan vừa đổi thứ tự / xoá nhánh lúc dialog đang mở. Trả số nhánh đã ghi. */
+  setWorkstreamMgrTaskIds: (
+    planId: string,
+    updates: { pi: number; wi: number; title: string; mgrTaskId: string | null }[],
+  ) => Promise<number>;
   reports: DailyReport[];
   addReport: (data: ReportInput) => DailyReport | null;
   /** Ghi đè toàn bộ báo cáo ngày (trình sửa lưu cả object). Promise reject khi ghi lỗi. */
@@ -336,6 +343,7 @@ function normalizePlan(p: WeeklyPlan): WeeklyPlan {
         ...(w.sourceTaskIds ? { sourceTaskIds: w.sourceTaskIds } : {}),
         ...(w.state ? { state: w.state } : {}),
         ...(typeof w.progress === 'number' ? { progress: w.progress } : {}),
+        ...(w.mgrTaskId ? { mgrTaskId: w.mgrTaskId } : {}),
       })),
     })),
     // Dedup + sort theo dòng thời gian ở MỌI đường ghi plan (tạo/lưu/sync từ task) —
@@ -348,11 +356,15 @@ function normalizePlan(p: WeeklyPlan): WeeklyPlan {
 function normalizeReport(r: DailyReport): DailyReport {
   return {
     ...r,
-    projects: (r.projects ?? []).map((p) => ({
-      name: p.name ?? '',
-      ...(p.appId ? { appId: p.appId } : {}),
-      body: p.body ?? '',
-    })),
+    projects: (r.projects ?? []).map((p) => {
+      const progress = cleanProgress(p);
+      return {
+        name: p.name ?? '',
+        ...(p.appId ? { appId: p.appId } : {}),
+        body: p.body ?? '',
+        ...(progress ? { progress } : {}),
+      };
+    }),
   };
 }
 
@@ -1784,6 +1796,35 @@ export function PmProvider({ children }: { children: ReactNode }) {
     [uid, kpiReleaseWrites],
   );
 
+  // Ghi đường hẹp từng nhánh (không set cả plan) để không đè thay đổi khác đang diễn ra.
+  const setWorkstreamMgrTaskIds = useCallback(
+    async (
+      planId: string,
+      updates: { pi: number; wi: number; title: string; mgrTaskId: string | null }[],
+    ): Promise<number> => {
+      if (!db || !uid || updates.length === 0) return 0;
+      const prev = stateRef.current.plans.find((p) => p.id === planId);
+      if (!prev) return 0;
+      const base = `users/${uid}/pm/plans/${planId}`;
+      const writes: Record<string, unknown> = {};
+      let n = 0;
+      for (const u of updates) {
+        const w = prev.projects?.[u.pi]?.workstreams?.[u.wi];
+        // Nhánh đã đổi chỗ / bị xoá → bỏ qua, không ghi nhầm sang nhánh khác.
+        if (!w || w.title !== u.title) continue;
+        const id = u.mgrTaskId?.trim() || null;
+        if ((w.mgrTaskId ?? null) === id) continue;
+        writes[`${base}/projects/${u.pi}/workstreams/${u.wi}/mgrTaskId`] = id;
+        n++;
+      }
+      if (n === 0) return 0;
+      writes[`${base}/updatedAt`] = new Date().toISOString();
+      await update(ref(db), writes);
+      return n;
+    },
+    [uid],
+  );
+
   const addReport = useCallback(
     (data: ReportInput): DailyReport | null => {
       if (!db || !uid) return null;
@@ -1860,6 +1901,7 @@ export function PmProvider({ children }: { children: ReactNode }) {
         updatePlan,
         deletePlan,
         setWorkstreamProgress,
+        setWorkstreamMgrTaskIds,
         reports,
         addReport,
         updateReport,

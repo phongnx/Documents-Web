@@ -15,7 +15,7 @@ import {
   type WeeklyPlan,
   type WorkstreamState,
 } from '../pmTypes';
-import { formatDateVi, parseBody, type ReportLine } from './reportFormat';
+import { formatDateVi, parseBody, progressKey, progressOf, type ReportLine } from './reportFormat';
 import { hasMarker } from './planItems';
 import { normName as norm } from './pmText';
 import { dateOfWeekday, weekdayVN } from './pmDates';
@@ -187,7 +187,19 @@ function inferWorkstream(
   rp: ReportProject,
 ): { state: WorkstreamState; pct?: number } | null {
   const inf = inferFromLines(w, singleWs, parseBody(rp.body));
-  return inf && { state: inf.state, pct: inf.pct };
+  // % ở form Tiến độ THẮNG % ghi trong text; trạng thái vẫn chỉ suy từ text (100% ở form không
+  // tự thành Xong — Xong theo dòng mốc như cũ).
+  const fp = formPctOf(w, singleWs, rp);
+  return inf && { state: inf.state, pct: fp ?? inf.pct };
+}
+
+// % form Tiến độ của nhánh trong 1 dự án báo cáo: plan 1 nhánh → mục cả dự án (''); nhiều nhánh
+// → mục của dòng '#' khớp nhánh (cùng luật sectionMatchesWs), nhiều mục khớp lấy max.
+function formPctOf(w: PlanWorkstream, singleWs: boolean, rp: ReportProject): number | undefined {
+  const items = (rp.progress ?? []).filter((it) => typeof it.pct === 'number');
+  if (singleWs) return items.find((it) => progressKey(it.sec) === '')?.pct;
+  const hit = items.filter((it) => progressKey(it.sec) !== '' && sectionMatchesWs(it.sec, w));
+  return hit.length ? Math.max(...hit.map((it) => it.pct!)) : undefined;
 }
 
 // Lõi của inferWorkstream trên các dòng đã parse; kèm `goalIdx` = chỉ số dòng thô của các
@@ -389,6 +401,102 @@ export function reportSyncPreview(
     out[i] = { planProject: pr.name, whole: single ? chipAt(0) : null, sections, goalLines };
   }
   return out;
+}
+
+// ---- Tách báo cáo ngày theo nhánh (Copy báo cáo cho trang Manager) ----
+
+export interface ReportChunk {
+  /** Chỉ số dự án trong báo cáo. */
+  ri: number;
+  /** Nhánh plan gợi ý; undefined = không xác định được nhánh. */
+  pi?: number;
+  wi?: number;
+  /** Chữ của dòng '#' (bỏ marker); '' = lấy cả ô nhập hoặc phần trước dòng '#' đầu tiên. */
+  section: string;
+  /** Nguyên văn phần đó (giữ dòng '#', thụt lề), bỏ dòng trống đầu / cuối. */
+  text: string;
+  /** % ghi trong text báo cáo (cùng luật chip sync); undefined = không ghi %. */
+  pct?: number;
+  /** Form Tiến độ của phần này (khoá = `section`): % và Vướng mắc đã nhập. */
+  formPct?: number;
+  blocker?: string;
+}
+
+// Bỏ dòng trống đầu / cuối, giữ thụt lề dòng đầu.
+const trimBlock = (lines: string[]) =>
+  lines.join('\n').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
+const maxPct = (t: string) => {
+  const ps = pctsOf(t.toLowerCase());
+  return ps.length ? Math.max(...ps) : undefined;
+};
+
+// Mỗi dự án có nội dung → các phần theo nhánh plan của tuần:
+// - Dự án plan 1 nhánh, hoặc ô nhập không có dòng '#' → cả ô là 1 phần (1 nhánh thì gán nhánh đó).
+// - Nhiều nhánh → mỗi dòng '#' mở 1 phần, gán nhánh theo luật ghép tiêu đề như chip sync;
+//   phần trước dòng '#' đầu tiên (nếu có chữ) là phần không có nhánh.
+// - Dự án báo cáo không nối được với dự án nào của plan → 1 phần không có nhánh.
+export function reportChunksForPlan(
+  plan: WeeklyPlan | undefined,
+  projects: ReportProject[],
+): ReportChunk[] {
+  const found: ReportChunk[] = [];
+  // Dự án báo cáo → dự án plan (2 dự án plan cùng nối 1 dự án báo cáo → lấy dự án đứng trước).
+  const planOf = new Map<number, number>();
+  (plan?.projects ?? []).forEach((pr, pi) => {
+    const i = matchReportProjectIdx(pr, projects);
+    if (i >= 0 && !planOf.has(i)) planOf.set(i, pi);
+  });
+  projects.forEach((rp, ri) => {
+    const raw = (rp.body ?? '').replace(/\r/g, '').split('\n');
+    const whole = trimBlock(raw);
+    if (!whole) return;
+    const pi = planOf.get(ri);
+    const wss = pi !== undefined ? (plan?.projects?.[pi]?.workstreams ?? []) : [];
+    const hasSection = raw.some((l) => l.trim().startsWith('#'));
+    if (pi === undefined || wss.length === 0) {
+      found.push({ ri, section: '', text: whole, pct: maxPct(whole) });
+      return;
+    }
+    if (wss.length === 1 || !hasSection) {
+      const single = wss.length === 1;
+      found.push({
+        ri,
+        ...(single ? { pi, wi: 0 } : { pi }),
+        section: '',
+        text: whole,
+        pct: single ? inferFromLines(wss[0], true, parseBody(whole))?.pct : maxPct(whole),
+      });
+      return;
+    }
+    // Nhiều nhánh: cắt theo dòng '#'.
+    const parts: { head: string; lines: string[] }[] = [{ head: '', lines: [] }];
+    for (const l of raw) {
+      if (l.trim().startsWith('#')) parts.push({ head: l.trim().replace(/^#+\s*/, ''), lines: [l] });
+      else parts[parts.length - 1].lines.push(l);
+    }
+    for (const part of parts) {
+      const text = trimBlock(part.lines);
+      if (!text) continue;
+      const wi = part.head ? wss.findIndex((w) => sectionMatchesWs(part.head, w)) : -1;
+      found.push({
+        ri,
+        pi,
+        ...(wi >= 0 ? { wi } : {}),
+        section: part.head,
+        text,
+        pct: wi >= 0 ? inferFromLines(wss[wi], false, parseBody(text))?.pct : maxPct(text),
+      });
+    }
+  });
+  // Gắn giá trị form Tiến độ theo khoá phần.
+  return found.map((c) => {
+    const it = progressOf(projects[c.ri], c.section);
+    return {
+      ...c,
+      ...(typeof it?.pct === 'number' ? { formPct: it.pct } : {}),
+      ...(it?.blocker ? { blocker: it.blocker } : {}),
+    };
+  });
 }
 
 // ---- Copy danh sách release đã đạt mốc trong tuần ----
@@ -715,8 +823,11 @@ export function mergeLatestState(
       const next: PlanWorkstream = { ...w };
       delete next.state;
       delete next.progress;
+      delete next.mgrTaskId;
       if (src.state) next.state = src.state;
       if (typeof src.progress === 'number') next.progress = src.progress;
+      // TaskID trang Manager chỉ ghép ở dialog riêng (editor không sửa) → luôn lấy bản trong DB.
+      if (src.mgrTaskId) next.mgrTaskId = src.mgrTaskId;
       return next;
     }),
   }));

@@ -13,6 +13,7 @@ import ReportPopMenu from '../components/board/ReportPopMenu';
 import KpiDialog from '../components/board/KpiDialog';
 import KsumConfirmDialog from '../components/board/KsumConfirmDialog';
 import DashboardRowsDialog from '../components/board/DashboardRowsDialog';
+import ManagerTaskIdDialog from '../components/board/ManagerTaskIdDialog';
 import { EstSnackbar, useEstNotice } from '../components/board/EstSheetTable';
 import {
   IcCalendar,
@@ -23,6 +24,7 @@ import {
   IcCopy,
   IcEdit,
   IcEye,
+  IcLink,
   IcMoreV,
   IcPanelClose,
   IcPanelOpen,
@@ -119,6 +121,14 @@ export default function BoardPlanListPage() {
   const [delTarget, setDelTarget] = useState<WeeklyPlan | null>(null);
   // Dialog Khung app (tên dự án + thứ tự dòng khi Copy cho trang Manager).
   const [rowsOpen, setRowsOpen] = useState(false);
+  // Plan đang mở dialog ghép TaskID trang Manager (id → đọc bản mới nhất từ context).
+  const [taskIdPlanId, setTaskIdPlanId] = useState<string | null>(null);
+  const setTaskIdPlan = (p: WeeklyPlan) => setTaskIdPlanId(p.id);
+  const taskIdPlan = taskIdPlanId ? plans.find((x) => x.id === taskIdPlanId) : undefined;
+  const mgrIdStat = (p: WeeklyPlan) => {
+    const ws = (p.projects ?? []).flatMap((pr) => pr.workstreams ?? []);
+    return `${ws.filter((w) => w.mgrTaskId).length}/${ws.length} nhánh đã ghép`;
+  };
   const [jump, setJump] = useState<{ id: string; n: number } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [focusSearch, setFocusSearch] = useState(0);
@@ -500,6 +510,21 @@ export default function BoardPlanListPage() {
             <span>
               <span>Khung app</span>
               <small>Tên dự án Manager của từng app</small>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="kml-menu-item"
+            role="menuitem"
+            onClick={() => {
+              setMenu(null);
+              setTaskIdPlan(p);
+            }}
+          >
+            <IcLink size={18} />
+            <span>
+              <span>TaskID trang Manager</span>
+              <small>{mgrIdStat(p)} · để copy báo cáo ngày</small>
             </span>
           </button>
           <div className="kml-menu-sep" />
@@ -964,6 +989,13 @@ export default function BoardPlanListPage() {
       )}
 
       {rowsOpen && <DashboardRowsDialog onClose={() => setRowsOpen(false)} />}
+      {taskIdPlan && (
+        <ManagerTaskIdDialog
+          plan={taskIdPlan}
+          onClose={() => setTaskIdPlanId(null)}
+          onSaved={(n) => notify({ text: n ? `Đã lưu TaskID cho ${n} nhánh` : 'TaskID không đổi' })}
+        />
+      )}
 
       <EstSnackbar notice={notice} onClose={() => notify(null)} />
     </div>

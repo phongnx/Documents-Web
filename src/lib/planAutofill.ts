@@ -149,10 +149,10 @@ export function buildAutoPlan(opts: {
     projects.push({
       name: pr.name,
       ...(pr.appId ? { appId: pr.appId } : {}),
-      // Giữ state (đang dở thì sang tuần vẫn dở), bỏ progress % của tuần cũ;
-      // gỡ milestone nếu mốc task nguồn không thuộc tuần mới.
+      // Giữ state (đang dở thì sang tuần vẫn dở), bỏ progress % và TaskID trang Manager của tuần
+      // cũ (TaskID đổi theo tuần); gỡ milestone nếu mốc task nguồn không thuộc tuần mới.
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      workstreams: kept.map(({ progress, ...rest }) => stripStaleMilestone({ ...rest })),
+      workstreams: kept.map(({ progress, mgrTaskId, ...rest }) => stripStaleMilestone({ ...rest })),
     });
     for (const w of kept) for (const id of w.sourceTaskIds ?? []) carriedTaskIds.add(id);
   }

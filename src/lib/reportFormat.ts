@@ -1,6 +1,6 @@
 // Tiện ích cho "Báo cáo ngày": số La Mã, định dạng ngày, tách dòng theo marker,
 // và dựng lại đúng text báo cáo để copy/paste ra ngoài.
-import type { DailyReport, ReportProject, WeeklyPlan } from '../pmTypes';
+import type { DailyReport, ReportProgressItem, ReportProject, WeeklyPlan } from '../pmTypes';
 import { hasMarker } from './planItems';
 import { mondayOf } from './pmDates';
 
@@ -158,6 +158,51 @@ export function buildReportText(r: DailyReport): string {
  *  tên dự án; chỉ bỏ dòng trống thừa ở đầu (giữ thụt lề dòng đầu) và khoảng trắng cuối. */
 export function projectBodyText(p: ReportProject): string {
   return (p.body ?? '').replace(/\r/g, '').replace(/^(?:[ \t]*\n)+/, '').trimEnd();
+}
+
+// ---------- Form Tiến độ (ReportProject.progress) ----------
+
+/** Khoá so khớp 1 phần của form Tiến độ: chữ dòng '#' bỏ marker, gộp khoảng trắng, bỏ ':' cuối,
+ *  chữ thường ('# Guide/Support:' ≡ '#Guide/support'). '' = cả dự án. */
+export function progressKey(sec: string): string {
+  return (sec ?? '')
+    .trim()
+    .replace(/^#+\s*/, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s*:$/, '')
+    .toLowerCase();
+}
+
+/** Mục form của 1 phần (theo khoá); undefined nếu chưa nhập. */
+export function progressOf(p: ReportProject, sec: string): ReportProgressItem | undefined {
+  const k = progressKey(sec);
+  return (p.progress ?? []).find((it) => progressKey(it.sec) === k);
+}
+
+/** Chuẩn hoá form trước khi ghi: bỏ mục rỗng, % ngoài 0–100, mục của dòng '#' không còn trong
+ *  nội dung (đổi chữ / xoá dòng → phần cũ bị bỏ), mục trùng khoá (giữ mục đầu). Rỗng → undefined. */
+export function cleanProgress(p: ReportProject): ReportProgressItem[] | undefined {
+  const secs = new Set(
+    (p.body ?? '')
+      .split('\n')
+      .filter((l) => l.trim().startsWith('#'))
+      .map(progressKey),
+  );
+  const seen = new Set<string>();
+  const out: ReportProgressItem[] = [];
+  for (const it of p.progress ?? []) {
+    const k = progressKey(it.sec);
+    if (seen.has(k) || (k !== '' && !secs.has(k))) continue;
+    const pct =
+      typeof it.pct === 'number' && Number.isInteger(it.pct) && it.pct >= 0 && it.pct <= 100
+        ? it.pct
+        : undefined;
+    const blocker = (it.blocker ?? '').trim();
+    if (pct === undefined && !blocker) continue;
+    seen.add(k);
+    out.push({ sec: it.sec.trim(), ...(pct !== undefined ? { pct } : {}), ...(blocker ? { blocker } : {}) });
+  }
+  return out.length ? out : undefined;
 }
 
 // ---------- Danh sách báo cáo: nhóm tuần, tìm kiếm ----------

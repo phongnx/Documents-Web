@@ -129,6 +129,7 @@ function wsData(w: FormWs): PlanWorkstream {
     ...(w.sourceTaskIds?.length ? { sourceTaskIds: w.sourceTaskIds } : {}),
     ...(w.state ? { state: w.state } : {}),
     ...(typeof w.progress === 'number' ? { progress: w.progress } : {}),
+    ...(w.mgrTaskId ? { mgrTaskId: w.mgrTaskId } : {}),
   };
 }
 const projData = (p: FormProject): PlanProject => ({

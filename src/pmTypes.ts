@@ -173,6 +173,9 @@ export interface PlanWorkstream {
   state?: WorkstreamState;
   /** % tiến độ nhập tay (0–100); thiếu thì suy từ `state`. */
   progress?: number;
+  /** TaskID của nhánh trên trang Manager (task.tohapp.com, VD 'mobile-20261130-009') — ghép từ
+   *  "Copy mẫu" của Import báo cáo ngày; chỉ có nghĩa trong tuần của plan (không chép sang tuần sau). */
+  mgrTaskId?: string;
 }
 
 export interface PlanProject {
@@ -487,6 +490,18 @@ export interface ReportProject {
   appId?: string;
   /** Nội dung thô theo marker: '#'=nhánh, '-'=bullet, '->'=kết quả, '+'=mục con. */
   body: string;
+  /** Form Tiến độ: mỗi phần (dòng '#' hoặc cả dự án) 1 mục — dùng cho sync Plan tuần và Copy cho
+   *  trang Manager; KHÔNG vào bản copy gửi team. Mảng (không map) vì khoá RTDB cấm '#', '.', '/'. */
+  progress?: ReportProgressItem[];
+}
+
+/** 1 hàng form Tiến độ của dự án trong báo cáo ngày. */
+export interface ReportProgressItem {
+  /** Chữ dòng '#' (bỏ marker) của phần; '' = cả dự án (dự án 1 nhánh / không có dòng '#'). */
+  sec: string;
+  /** % tiến độ 0–100 (số nguyên); thiếu = chưa nhập. */
+  pct?: number;
+  blocker?: string;
 }
 
 export interface DailyReport {

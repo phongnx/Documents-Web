@@ -13,6 +13,7 @@ import ReportPopMenu from '../components/board/ReportPopMenu';
 import ReportCreateMenu from '../components/board/ReportCreateMenu';
 import KpiDialog from '../components/board/KpiDialog';
 import KsumConfirmDialog from '../components/board/KsumConfirmDialog';
+import ManagerReportDialog from '../components/board/ManagerReportDialog';
 import { EstSnackbar, useEstNotice } from '../components/board/EstSheetTable';
 import {
   IcCalendar,
@@ -78,6 +79,8 @@ export default function BoardReportListPage() {
   const [menu, setMenu] = useState<string | null>(null);
   const [sheet, setSheet] = useState(false);
   const [delTarget, setDelTarget] = useState<DailyReport | null>(null);
+  // Báo cáo đang mở dialog Copy cho trang Manager.
+  const [mgrFor, setMgrFor] = useState<DailyReport | null>(null);
   const [planDone, setPlanDone] = useState(false);
   const [jump, setJump] = useState<{ id: string; n: number } | null>(null);
   const dateRef = useRef<HTMLInputElement>(null);
@@ -172,11 +175,18 @@ export default function BoardReportListPage() {
       addReport({
         title: latest.title,
         date: today,
-        projects: latest.projects.map((p) => ({
-          name: p.name,
-          ...(p.appId ? { appId: p.appId } : {}),
-          body: p.body,
-        })),
+        projects: latest.projects.map((p) => {
+          // Form Tiến độ: chép %, bỏ Vướng mắc (thường đổi theo ngày).
+          const progress = (p.progress ?? [])
+            .filter((it) => typeof it.pct === 'number')
+            .map((it) => ({ sec: it.sec, pct: it.pct }));
+          return {
+            name: p.name,
+            ...(p.appId ? { appId: p.appId } : {}),
+            body: p.body,
+            ...(progress.length ? { progress } : {}),
+          };
+        }),
       }),
     );
   };
@@ -262,6 +272,24 @@ export default function BoardReportListPage() {
     setMenu(null);
     setDelTarget(r);
   };
+  // Mục menu "Copy cho trang Manager" (Import báo cáo ngày trên task.tohapp.com).
+  const mgrMenuItem = (r: DailyReport) => (
+    <button
+      type="button"
+      className="kml-menu-item"
+      role="menuitem"
+      onClick={() => {
+        setMenu(null);
+        setMgrFor(r);
+      }}
+    >
+      <IcCopy size={18} />
+      <span>
+        <span>Copy cho trang Manager</span>
+        <small>Dán vào Import báo cáo ngày</small>
+      </span>
+    </button>
+  );
 
   // ----- Hàng / card -----
   const dateText = (iso: string) => (narrow ? formatDayMonth(iso) : formatDateVi(iso));
@@ -349,6 +377,7 @@ export default function BoardReportListPage() {
                   <IcDownload size={18} />
                   <span>Tải .txt</span>
                 </button>
+                {mgrMenuItem(r)}
                 <div className="kml-menu-sep" />
                 <button
                   type="button"
@@ -525,6 +554,7 @@ export default function BoardReportListPage() {
                     <IcDownload size={18} />
                     <span>Tải .txt</span>
                   </button>
+                  {mgrMenuItem(selected)}
                   <div className="kml-menu-sep" />
                   <button
                     type="button"
@@ -839,6 +869,15 @@ export default function BoardReportListPage() {
             này.
           </p>
         </KsumConfirmDialog>
+      )}
+
+      {mgrFor && (
+        <ManagerReportDialog
+          report={mgrFor}
+          onClose={() => setMgrFor(null)}
+          onEdit={() => navigate(`/board/report/${mgrFor.id}`)}
+          onNotify={(text, error) => notify({ text, ...(error ? { kind: 'error' as const } : {}) })}
+        />
       )}
 
       {planDone && currentPlan && (
