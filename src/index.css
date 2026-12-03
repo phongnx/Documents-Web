@@ -5399,3 +5399,75 @@ a.pl-src:hover { color: var(--primary); text-decoration: underline; }
   .k-dialog-f:has(.mrp-map) { flex-wrap: wrap; }
   .k-dialog-f .mrp-map { flex-basis: 100%; justify-content: flex-start; }
 }
+
+/* ---------- Báo cáo cuối ngày KPI member (KpiDayReportDialog, KpiStatusPanel) ---------- */
+/* Tag trạng thái ở đầu mục ngày — là nút (bấm mở dialog). */
+.kml-tag.kdr-tag { border: 0; cursor: pointer; font-family: inherit; }
+.kml-tag.kdr-tag.is-done { background: var(--pos-bg); color: var(--pos); }
+.kml-tag.kdr-tag.is-pending { background: var(--warn-bg); color: var(--warn); }
+.kml-tag.kdr-tag.is-miss { background: var(--neg-bg); color: var(--neg); }
+.kml-tag.kdr-tag:hover { filter: brightness(0.95); }
+/* Khung "Báo cáo cuối ngày" dưới thanh tháng trang member. */
+.kdr-card {
+  margin: 0 0 12px; padding: 12px 16px; border-radius: 12px; display: grid; gap: 8px;
+  background: var(--base-bg); border: 1px solid var(--border);
+}
+.kdr-card.is-warn { background: var(--warn-bg); border-color: var(--warn-border); }
+.kdr-card.is-done { background: var(--pos-bg); border-color: transparent; }
+.kdr-card-main { display: flex; align-items: center; gap: 12px; }
+.kdr-card-main > svg { flex: none; color: var(--base); }
+.kdr-card.is-warn .kdr-card-main > svg { color: var(--warn); }
+.kdr-card.is-done .kdr-card-main > svg { color: var(--pos); }
+.kdr-card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.kdr-card-text span { overflow-wrap: anywhere; }
+.kdr-card-main > .kml-btn { flex: none; }
+.kdr-card-miss {
+  display: flex; gap: 8px; align-items: flex-start; padding-top: 8px;
+  border-top: 1px solid var(--border); font-size: 13px; color: var(--neg);
+}
+.kdr-card-miss > svg { flex: none; margin-top: 2px; }
+.kdr-card-miss .kdr-link { color: var(--neg); }
+@media (max-width: 599px) {
+  .kdr-card-main { flex-wrap: wrap; }
+  .kdr-card-main > .kml-btn { margin-left: 32px; }
+}
+.kdr-link {
+  border: 0; background: none; padding: 0; font: inherit; color: var(--warn);
+  text-decoration: underline; cursor: pointer;
+}
+.kdr-note { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+.kdr-rel { margin: 0 0 14px; display: grid; gap: 8px; }
+.kdr-rel-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; }
+.kdr-rel-h > svg { color: var(--primary); flex: none; }
+.kdr-empty { margin: 0; color: var(--muted); font-size: 13px; }
+.kdr-empty.is-warn { color: var(--neg); }
+.kdr-task { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; display: grid; gap: 8px; }
+.kdr-task:not(.is-on) { opacity: 0.75; }
+.kdr-task-h { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.kdr-task-h input[type='checkbox'] { width: 18px; height: 18px; flex: none; margin: 0; }
+.kdr-title { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.kdr-title small { color: var(--muted); font-weight: 400; }
+.kdr-title-in.kml-input { flex: 1; height: 36px; font-size: 13px; }
+.kdr-fields { display: grid; grid-template-columns: minmax(0, 1.2fr) 88px 110px 80px; gap: 8px; }
+.kdr-f { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); min-width: 0; }
+.kdr-f .kml-input { height: 36px; font-size: 13px; color: var(--text); }
+.kdr-f textarea.kml-input { height: auto; min-height: 56px; resize: vertical; padding-top: 6px; }
+.kdr-f .kml-input.is-err { border-color: var(--neg); }
+.kdr-f-note { grid-column: 1 / -1; }
+.kdr-err { grid-column: 1 / -1; margin: 0; color: var(--neg); font-size: 12px; }
+.kdr-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.kdr-ro { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 13px; }
+.kdr-ro span { color: var(--muted); }
+.kdr-ro p { flex-basis: 100%; margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.kdr-sum {
+  display: flex; gap: 8px; align-items: flex-start; margin: 4px 0 0; padding: 8px 10px;
+  border-radius: 8px; background: var(--warn-bg); font-size: 13px;
+}
+.kdr-sum > svg { flex: none; margin-top: 2px; color: var(--warn); }
+.kst-miss { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 14px; font-size: 13px; }
+.kst-ok { color: var(--pos); }
+.kst-date { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: auto; }
+.kpi-miss-report { color: var(--neg); }
+@media (max-width: 599px) {
+  .kdr-fields { grid-template-columns: minmax(0, 1fr) 88px; }
+}

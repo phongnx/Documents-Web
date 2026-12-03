@@ -12,7 +12,15 @@ import KpiEstPanel from '../components/board/KpiEstPanel';
 import KpiReopenDialog from '../components/board/KpiReopenDialog';
 import { useKpiSheet } from '../hooks/useKpiSheet';
 import { isoLocal } from '../lib/pmDates';
-import { findReopenSuspects, REOPEN_DELTA, type KpiEntry } from '../kpiTypes';
+import KpiStatusPanel from '../components/board/KpiStatusPanel';
+import KpiDayReportDialog from '../components/board/KpiDayReportDialog';
+import {
+  entriesOfMonth,
+  findReopenSuspects,
+  missingReportDays,
+  REOPEN_DELTA,
+  type KpiEntry,
+} from '../kpiTypes';
 
 export default function BoardKpiMemberPage() {
   const { memberId = '' } = useParams();
@@ -25,7 +33,15 @@ export default function BoardKpiMemberPage() {
   const [copied, setCopied] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [reopenOpen, setReopenOpen] = useState(false);
+  // Báo cáo cuối ngày: dialog hiện trạng + ngày đang xem báo cáo (chỉ xem).
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [reportDay, setReportDay] = useState<string | null>(null);
   const sheet = useKpiSheet(member?.token, undefined, monthKey);
+  const today = isoLocal(new Date());
+  const missingDays = useMemo(
+    () => missingReportDays(entriesOfMonth(sheet.entries, monthKey), sheet.dayReports, today),
+    [sheet.entries, sheet.dayReports, monthKey, today],
+  );
 
   // Nghi vấn bug reopen trong tháng đang chọn (hook phải nằm TRÊN mọi early return).
   const reopenSuspects = useMemo(
@@ -119,6 +135,14 @@ export default function BoardKpiMemberPage() {
           </button>
           <button
             type="button"
+            className={missingDays.length > 0 ? 'kpi-reopen-alert' : undefined}
+            title="Hiện trạng task theo mốc từ báo cáo cuối ngày của member + ngày thiếu báo cáo"
+            onClick={() => setStatusOpen(true)}
+          >
+            📝 Báo cáo cuối ngày{missingDays.length > 0 ? ` (thiếu ${missingDays.length})` : ''}
+          </button>
+          <button
+            type="button"
             className={reopenSuspects.length > 0 ? 'kpi-reopen-alert' : undefined}
             title="Quét ticket fix bugs bị log nhiều lần trong tháng — nghi bị reopen"
             onClick={() => setReopenOpen(true)}
@@ -163,6 +187,35 @@ export default function BoardKpiMemberPage() {
           onScoreClick={setScoring}
           onAcceptEntries={acceptEntries}
           onDeleteWithScore={sheet.deleteEntryWithScore}
+          dayReports={sheet.dayReports}
+          onOpenDayReport={setReportDay}
+        />
+      )}
+
+      {statusOpen && (
+        <KpiStatusPanel
+          memberName={member.name}
+          reports={sheet.dayReports}
+          missingDays={missingDays}
+          monthKey={monthKey}
+          onOpenDay={(d) => {
+            setStatusOpen(false);
+            setReportDay(d);
+          }}
+          onClose={() => setStatusOpen(false)}
+        />
+      )}
+
+      {/* Leader chỉ xem báo cáo cuối ngày (nội dung là của member). */}
+      {reportDay && (
+        <KpiDayReportDialog
+          date={reportDay}
+          dayEntries={sheet.entries.filter((e) => e.date === reportDay)}
+          tasks={sheet.tasks}
+          categories={sheet.meta?.categories ?? []}
+          reports={sheet.dayReports}
+          readOnly
+          onClose={() => setReportDay(null)}
         />
       )}
 

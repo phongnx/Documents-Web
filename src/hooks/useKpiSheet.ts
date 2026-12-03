@@ -7,6 +7,7 @@ import {
   endAt,
   onValue,
   orderByChild,
+  orderByKey,
   query,
   ref,
   set,
@@ -17,6 +18,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { db } from '../lib/firebase';
 import {
   durationMin,
+  type KpiDayReport,
+  type KpiDayReportItem,
   type KpiEntry,
   type KpiLeave,
   type KpiScore,
@@ -46,6 +49,10 @@ export interface KpiSheet {
   dismissReopen: (entryId: string) => void;
   /** Member: ghi plan tuần (text rỗng = xóa plan của tuần đó). */
   setWeekPlan: (weekStart: string, text: string) => void;
+  /** Báo cáo cuối ngày (key = ngày) của tháng đang xem + tháng trước (để gợi ý lần trước). */
+  dayReports: Record<string, KpiDayReport>;
+  /** Member: ghi báo cáo cuối ngày (items rỗng = xoá báo cáo ngày đó). */
+  setDayReport: (date: string, items: Record<string, KpiDayReportItem>) => Promise<boolean>;
   /** Leader: thêm 1 đợt nghỉ phép. */
   addLeave: (input: Omit<KpiLeave, 'id' | 'createdAt'>) => void;
   /** Leader: xóa 1 đợt nghỉ phép. */
@@ -136,6 +143,7 @@ export function useKpiSheet(
   const [weekPlans, setWeekPlans] = useState<Record<string, KpiWeekPlan>>({});
   const [reopenChecks, setReopenChecks] = useState<Record<string, boolean>>({});
   const [tasks, setTasks] = useState<KpiTaskSnap[]>([]);
+  const [dayReports, setDayReports] = useState<Record<string, KpiDayReport>>({});
 
   // Các nhánh NHỎ (meta/scores/leaves/weekPlans/reopenChecks) subscribe cả node —
   // chúng không lọc được theo tháng (không có index) nhưng tổng chỉ vài chục KB.
@@ -218,6 +226,24 @@ export function useKpiSheet(
         setEntries([]);
         setEntriesLoading(false);
       },
+    );
+  }, [token, monthKey]);
+
+  // Báo cáo cuối ngày: khoá = ngày nên query theo key — tháng đang xem + tháng trước (đầu
+  // tháng vẫn có "lần trước" để gợi ý). Không truyền monthKey = tải hết.
+  useEffect(() => {
+    if (!db || !token) return;
+    const r = ref(db, `shared/kpi/${token}/dayReports`);
+    let q = query(r);
+    if (monthKey) {
+      const [y, m] = monthKey.split('-').map(Number);
+      const prev = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+      q = query(r, orderByKey(), startAt(`${prev}-01`), endAt(`${monthKey}-31`));
+    }
+    return onValue(
+      q,
+      (snap) => setDayReports((snap.val() as Record<string, KpiDayReport> | null) ?? {}),
+      () => setDayReports({}),
     );
   }, [token, monthKey]);
 
@@ -407,6 +433,40 @@ export function useKpiSheet(
     [token, failed],
   );
 
+  // Ghi cả báo cáo của 1 ngày (set node ngày) — loại field rỗng (RTDB không nhận undefined).
+  const setDayReport = useCallback(
+    async (date: string, items: Record<string, KpiDayReportItem>): Promise<boolean> => {
+      if (!db || !token) return false;
+      const clean: Record<string, KpiDayReportItem> = {};
+      for (const [k, it] of Object.entries(items)) {
+        clean[k] = {
+          title: it.title.trim(),
+          relLabel: it.relLabel,
+          relKey: it.relKey,
+          order: it.order,
+          ...(it.off ? { off: true } : {}),
+          ...(it.phase ? { phase: it.phase } : {}),
+          ...(typeof it.pct === 'number' ? { pct: it.pct } : {}),
+          ...(it.taskId ? { taskId: it.taskId } : {}),
+          ...(it.build?.trim() ? { build: it.build.trim() } : {}),
+          ...(typeof it.bugsOpen === 'number' ? { bugsOpen: it.bugsOpen } : {}),
+          ...(it.note?.trim() ? { note: it.note.trim() } : {}),
+        };
+      }
+      const payload: KpiDayReport | null = Object.keys(clean).length
+        ? { items: clean, updatedAt: new Date().toISOString() }
+        : null;
+      try {
+        await set(ref(db, `shared/kpi/${token}/dayReports/${date}`), payload);
+        return true;
+      } catch {
+        failed();
+        return false;
+      }
+    },
+    [token, failed],
+  );
+
   // Bỏ qua nghi vấn reopen — chỉ owner ghi được (rule cascade ở tầng $token).
   const dismissReopen = useCallback(
     (entryId: string) => {
@@ -450,6 +510,8 @@ export function useKpiSheet(
     deleteLeave,
     weekPlans,
     setWeekPlan,
+    dayReports,
+    setDayReport,
     reopenChecks,
     dismissReopen,
     tasks,

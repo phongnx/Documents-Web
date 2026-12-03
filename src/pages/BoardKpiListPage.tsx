@@ -13,6 +13,7 @@ import {
   fmtHours,
   KPI_MONTH_BASE,
   kpiScoreClass,
+  missingReportDays,
   totalOf,
   type KpiMember,
 } from '../kpiTypes';
@@ -22,6 +23,8 @@ interface MemberSummary {
   minutes: number;
   delta: number;
   entryCount: number;
+  /** Số ngày đã qua trong tháng còn thiếu báo cáo cuối ngày. */
+  missingReports: number;
 }
 
 export default function BoardKpiListPage() {
@@ -57,9 +60,14 @@ export default function BoardKpiListPage() {
         members.map(async (m) => {
           try {
             // Chỉ đọc entries của tháng đang xem (query index 'date'), không tải cả sheet.
-            const { entries, scores } = await fetchMonthSheet(m.token, monthKey);
+            const { entries, scores, dayReports } = await fetchMonthSheet(m.token, monthKey);
             const t = totalOf(entries, scores);
-            next[m.id] = { minutes: t.minutes, delta: t.delta, entryCount: entries.length };
+            next[m.id] = {
+              minutes: t.minutes,
+              delta: t.delta,
+              entryCount: entries.length,
+              missingReports: missingReportDays(entries, dayReports, isoLocal(new Date())).length,
+            };
           } catch {
             // Bỏ qua sheet lỗi (node bị xóa tay…) — card hiện "—".
           }
@@ -216,6 +224,12 @@ export default function BoardKpiListPage() {
                         : 'Đang tải…'}
                       {(m.projectIds?.length ?? 0) > 0 &&
                         ` · 🧩 ${m.projectIds!.length} project`}
+                      {s && s.missingReports > 0 && (
+                        <span className="kpi-miss-report" title="Số ngày đã qua còn thiếu báo cáo cuối ngày">
+                          {' '}
+                          · ⚠ thiếu {s.missingReports} báo cáo ngày
+                        </span>
+                      )}
                     </span>
                   </div>
                   {score !== null && (

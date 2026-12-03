@@ -262,6 +262,239 @@ export interface KpiWeekPlan {
   updatedAt: string;
 }
 
+// ---------- Báo cáo cuối ngày (hiện trạng task theo mốc) ----------
+
+/** 1 đầu việc trong báo cáo cuối ngày — shared/kpi/{token}/dayReports/{date}/items/{key}.
+ *  key = taskId (dòng "cả mốc" = task trên page Task) hoặc id sinh mới (đầu việc member thêm /
+ *  lấy từ mô tả task). Danh sách đầu việc của mốc tự mang sang ngày sau (từ lần báo cáo trước). */
+export interface KpiDayReportItem {
+  /** Task trên page Task khi báo cáo chung cả mốc; thiếu = đầu việc. */
+  taskId?: string;
+  /** Tên đầu việc / task (snapshot — task bị xoá / đổi tên vẫn đọc được). */
+  title: string;
+  /** Mốc: nhãn hiển thị + khoá gom (relKeyOf) để khớp với dòng log trong ngày. */
+  relLabel: string;
+  relKey: string;
+  /** true = có trong danh sách nhưng KHÔNG báo cáo ngày này (giữ để mang sang ngày sau). */
+  off?: boolean;
+  /** Giai đoạn đang làm (nhãn từ meta.categories) — bắt buộc khi không `off`. */
+  phase?: string;
+  /** Tổng tiến độ của giai đoạn đó, số nguyên 0–100 (luỹ kế) — bắt buộc khi không `off`. */
+  pct?: number;
+  /** Bản build hiện tại (VD 'v0.006'). */
+  build?: string;
+  /** Số bug còn mở. */
+  bugsOpen?: number;
+  note?: string;
+  order: number;
+}
+
+/** Báo cáo cuối ngày của member — shared/kpi/{token}/dayReports/{yyyy-mm-dd}. Member ghi
+ *  (sheet khoá thì rule chặn); hạn sửa (hết ngày làm việc kế tiếp) chặn ở giao diện. */
+export interface KpiDayReport {
+  items: Record<string, KpiDayReportItem>;
+  updatedAt: string;
+}
+
+/** Khoá gom mốc của dòng log: app + version ('v:…') → task ('t:…') → nhãn (log cũ). Cùng
+ *  khuôn milestoneKeyOf để so được với snapshot task. null = không thuộc mốc / chưa chọn. */
+export function relKeyOf(rel?: KpiEntryRel): string | null {
+  if (!rel?.label || rel.label === NO_MILESTONE) return null;
+  if (rel.appId && versionKey(rel.version)) return `v:${rel.appId}|${versionKey(rel.version)}`;
+  if (rel.taskId) return `t:${rel.taskId}`;
+  return `l:${rel.label.trim().toLowerCase()}`;
+}
+
+/** Các task trên page Task thuộc 1 mốc (cùng app + version; mốc không version = đúng task đó). */
+export function tasksOfRel(tasks: KpiTaskSnap[], relKey: string): KpiTaskSnap[] {
+  return tasks
+    .filter((t) => milestoneKeyOf(t) === relKey)
+    .sort((a, b) => a.order - b.order);
+}
+
+export interface KpiRelNeed {
+  key: string;
+  label: string;
+}
+
+/** Các mốc cần báo cáo của 1 ngày = mốc của các dòng log trong ngày (bỏ "Không thuộc mốc"),
+ *  theo thứ tự xuất hiện. */
+export function relsNeedingReport(dayEntries: KpiEntry[]): KpiRelNeed[] {
+  const out: KpiRelNeed[] = [];
+  for (const e of dayEntries) {
+    const key = relKeyOf(e.rel);
+    if (key && !out.some((x) => x.key === key)) out.push({ key, label: e.rel!.label });
+  }
+  return out;
+}
+
+export type DayReportState = 'none' | 'done' | 'pending' | 'missing';
+
+/** Ngày đầu tiên áp dụng báo cáo cuối ngày — ngày trước mốc này không cần báo cáo. */
+export const DAY_REPORT_START = '2026-12-04';
+
+/** Trạng thái báo cáo cuối ngày: không cần (none) / đủ (done) / hôm nay chưa đủ (pending) /
+ *  ngày đã qua còn thiếu mốc (missing). Ngày tương lai (plan) không cần báo cáo. */
+export function dayReportStatus(
+  date: string,
+  dayEntries: KpiEntry[],
+  report: KpiDayReport | undefined,
+  today: string,
+): { state: DayReportState; missing: KpiRelNeed[] } {
+  if (date > today || date < DAY_REPORT_START) return { state: 'none', missing: [] };
+  const need = relsNeedingReport(dayEntries);
+  if (need.length === 0) return { state: 'none', missing: [] };
+  const have = new Set(
+    Object.values(report?.items ?? {})
+      .filter((it) => !it.off)
+      .map((it) => it.relKey),
+  );
+  const missing = need.filter((n) => !have.has(n.key));
+  if (missing.length === 0) return { state: 'done', missing };
+  return { state: date === today ? 'pending' : 'missing', missing };
+}
+
+/** Các ngày ĐÃ QUA trong danh sách log còn thiếu báo cáo (mới nhất trước). */
+export function missingReportDays(
+  entries: KpiEntry[],
+  reports: Record<string, KpiDayReport>,
+  today: string,
+): string[] {
+  const byDay = groupEntriesByDay(entries);
+  return [...byDay.keys()]
+    .filter((d) => dayReportStatus(d, byDay.get(d)!, reports[d], today).state === 'missing')
+    .sort((a, b) => b.localeCompare(a));
+}
+
+/** Member còn sửa được báo cáo của ngày `date` không: tới hết ngày làm việc kế tiếp (T6 →
+ *  hết T2). Không báo cáo trước cho ngày tương lai. */
+export function canEditDayReport(date: string, today: string): boolean {
+  if (date > today) return false;
+  let d = addDays(date, 1);
+  while ([0, 6].includes(new Date(`${d}T00:00:00`).getDay())) d = addDays(d, 1);
+  return today <= d;
+}
+
+/** Lần báo cáo gần nhất TRƯỚC ngày `date` CÓ GIÁ TRỊ của đầu việc này (bỏ lần `off`) — để
+ *  gợi ý % / điền sẵn các ô khác. */
+export function prevReportItem(
+  reports: Record<string, KpiDayReport>,
+  date: string,
+  key: string,
+): KpiDayReportItem | undefined {
+  const days = Object.keys(reports)
+    .filter((d) => d < date)
+    .sort((a, b) => b.localeCompare(a));
+  for (const d of days) {
+    const it = reports[d]?.items?.[key];
+    if (it && !it.off) return it;
+  }
+  return undefined;
+}
+
+/** Danh sách đầu việc của mốc ở lần báo cáo gần nhất TRƯỚC ngày `date` (kể cả mục `off`) —
+ *  mang sang ngày mới. [] nếu chưa từng báo cáo mốc này. */
+export function prevRelItems(
+  reports: Record<string, KpiDayReport>,
+  date: string,
+  relKey: string,
+): [string, KpiDayReportItem][] {
+  const days = Object.keys(reports)
+    .filter((d) => d < date)
+    .sort((a, b) => b.localeCompare(a));
+  for (const d of days) {
+    const list = Object.entries(reports[d]?.items ?? {}).filter(([, it]) => it.relKey === relKey);
+    if (list.length) return list.sort((a, b) => a[1].order - b[1].order);
+  }
+  return [];
+}
+
+/** Đầu việc gợi ý từ mô tả task trên page Task: các dòng '- …' cấp 1 (bỏ marker, bỏ dòng chỉ
+ *  là link) trong mô tả các task của mốc (snapshot meta.releases — chỉ có cho mốc SẮP TỚI). */
+export function descItemsOfRel(
+  releases: KpiRelease[],
+  tasks: KpiTaskSnap[],
+  relKey: string,
+): string[] {
+  const snap = tasksOfRel(tasks, relKey);
+  if (snap.length === 0) return [];
+  const appName = snap[0].appName;
+  const ver = versionKey(snap[0].version);
+  const titles = new Set(snap.map((t) => t.title));
+  const out: string[] = [];
+  for (const r of releases) {
+    if (r.app !== appName) continue;
+    if (ver ? versionKey(r.version) !== ver : versionKey(r.version) !== '') continue;
+    for (const t of r.tasks ?? []) {
+      if (!ver && !titles.has(t.title)) continue;
+      for (const line of t.items ?? []) {
+        const m = /^-\s+(.+)$/.exec(line);
+        const text = m?.[1].trim();
+        if (!text || /^https?:\/\/\S+$/.test(text) || out.includes(text)) continue;
+        out.push(text);
+      }
+    }
+  }
+  return out;
+}
+
+export interface KpiStatusTask extends KpiDayReportItem {
+  /** Ngày báo cáo gần nhất của task. */
+  date: string;
+}
+export interface KpiStatusRel {
+  relKey: string;
+  relLabel: string;
+  /** Ngày cập nhật mới nhất của mốc. */
+  date: string;
+  tasks: KpiStatusTask[];
+}
+
+/** Hiện trạng mới nhất: mỗi task lấy bản báo cáo gần nhất, gom theo mốc; mốc cập nhật gần
+ *  nhất lên trước, task theo order. */
+export function latestStatus(reports: Record<string, KpiDayReport>): KpiStatusRel[] {
+  const latest = new Map<string, KpiStatusTask>();
+  for (const d of Object.keys(reports).sort()) {
+    for (const [k, it] of Object.entries(reports[d]?.items ?? {}))
+      if (!it.off && typeof it.pct === 'number') latest.set(`${it.relKey}|${k}`, { ...it, date: d });
+  }
+  const rels = new Map<string, KpiStatusRel>();
+  for (const t of latest.values()) {
+    const r = rels.get(t.relKey);
+    if (r) {
+      r.tasks.push(t);
+      if (t.date > r.date) {
+        r.date = t.date;
+        r.relLabel = t.relLabel;
+      }
+    } else rels.set(t.relKey, { relKey: t.relKey, relLabel: t.relLabel, date: t.date, tasks: [t] });
+  }
+  const out = [...rels.values()];
+  for (const r of out) r.tasks.sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+  return out.sort((a, b) => b.date.localeCompare(a.date) || a.relLabel.localeCompare(b.relLabel));
+}
+
+/** Text hiện trạng để leader copy gửi tiếp (dạng "Mốc:\n- Task: Giai đoạn 90% · build … · N bug
+ *  mở. Ghi chú (dd/mm)"). */
+export function statusText(rels: KpiStatusRel[], memberName?: string): string {
+  const dmOf = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+  const lines: string[] = [];
+  if (memberName) lines.push(`Hiện trạng task · ${memberName}`, '');
+  for (const r of rels) {
+    lines.push(`${r.relLabel}:`);
+    for (const t of r.tasks) {
+      const parts = [`${t.phase ?? ''} ${t.pct ?? 0}%`.trim()];
+      if (t.build) parts.push(`build ${t.build}`);
+      if (typeof t.bugsOpen === 'number') parts.push(`${t.bugsOpen} bug mở`);
+      const note = t.note?.trim() ? ` ${t.note.trim().replace(/\s*\n\s*/g, '; ')}` : '';
+      // Bỏ dấu câu cuối tên đầu việc để không thành 'lock.:'.
+      lines.push(`- ${t.title.replace(/[.;:,\s]+$/, '')}: ${parts.join(' · ')}.${note} (${dmOf(t.date)})`);
+    }
+    lines.push('');
+  }
+  return lines.join('\n').trimEnd();
+}
+
 /** Phần nghỉ của 1 ngày: cả ngày / buổi sáng / buổi chiều. */
 export type LeavePortion = 'full' | 'am' | 'pm';
 

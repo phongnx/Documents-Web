@@ -16,10 +16,16 @@ import {
   kpiScoreClass,
   leaveLabel,
   leavePortionsOf,
+  canEditDayReport,
+  DAY_REPORT_START,
+  dayReportStatus,
   milestoneOptionsOf,
+  missingReportDays,
   NO_MILESTONE,
   totalOf,
   versionKey,
+  type KpiDayReport,
+  type KpiDayReportItem,
   type KpiEntry,
   type KpiLeave,
   type KpiMilestoneOption,
@@ -53,6 +59,7 @@ import KpiDialog from './KpiDialog';
 import KpiEstPickerDialog from './KpiEstPickerDialog';
 import KpiLogEditor from './KpiLogEditor';
 import KpiWeekPlanDialog from './KpiWeekPlanDialog';
+import KpiDayReportDialog, { DayReportTag } from './KpiDayReportDialog';
 import KsumConfirmDialog from './KsumConfirmDialog';
 import { usePagebarHeight } from './KpiSummaryTable';
 import {
@@ -116,6 +123,9 @@ interface Props {
   onCompleteEst: (estRef: KpiEstRef, entryId: string, entryMin: number | null) => void;
   /** Sheet bị khóa → chỉ xem. */
   locked: boolean;
+  /** Báo cáo cuối ngày (tháng đang xem + tháng trước). */
+  dayReports: Record<string, KpiDayReport>;
+  onSaveDayReport: (date: string, items: Record<string, KpiDayReportItem>) => Promise<boolean>;
   onAdd: (input: KpiEntryInput) => string | null;
   onUpdate: (id: string, patch: Partial<KpiEntryInput>) => void;
   onDelete: (id: string) => void;
@@ -250,6 +260,8 @@ export default function KpiMemberLog({
   kpiMemberName,
   onCompleteEst,
   locked,
+  dayReports,
+  onSaveDayReport,
   onAdd,
   onUpdate,
   onDelete,
@@ -270,6 +282,8 @@ export default function KpiMemberLog({
   const [askDiscard, setAskDiscard] = useState(false);
   // Màn hẹp: dòng không sửa được (đã chấm / trang khóa) → bottom sheet chi tiết.
   const [detailId, setDetailId] = useState<string | null>(null);
+  // Ngày đang mở dialog Báo cáo cuối ngày.
+  const [reportDay, setReportDay] = useState<string | null>(null);
 
   const today = isoLocal(new Date());
   const leaveMap = leavePortionsOf(leaves ?? []);
@@ -688,9 +702,11 @@ export default function KpiMemberLog({
   const dayTags = (date: string): ReactNode => {
     const leave = leaveMap.get(date);
     const rels = (releases ?? []).filter((r) => r.date === date);
+    const rs = dayReportStatus(date, byDay.get(date) ?? [], dayReports[date], today);
     return (
       <>
         {date === today && <span className="kml-tag is-today">Hôm nay</span>}
+        <DayReportTag state={rs.state} missing={rs.missing} onClick={() => setReportDay(date)} />
         {rels.map((r, i) => (
           <span key={i} className="kml-tag is-rel" title="Mốc release trong ngày này">
             <IcRocket size={13} />
@@ -1014,6 +1030,81 @@ export default function KpiMemberLog({
     </div>
   );
 
+  const missingDays = missingReportDays(monthEntries, dayReports, today);
+
+  // ---------- Khung "Báo cáo cuối ngày" (dưới thanh tháng) ----------
+  // Trạng thái của HÔM NAY chỉ tính được khi đang xem tháng hiện tại (entries tải theo tháng).
+  const todayRs = isCurMonth
+    ? dayReportStatus(today, byDay.get(today) ?? [], dayReports[today], today)
+    : null;
+  const startLabel = `${weekdayVN(DAY_REPORT_START)}, ${formatDateVi(DAY_REPORT_START)}`;
+  const reportCard = (() => {
+    const notStarted = today < DAY_REPORT_START;
+    if (!notStarted && !todayRs && missingDays.length === 0) return null;
+    let tone = 'is-info';
+    let text: ReactNode;
+    let action: ReactNode = null;
+    if (notStarted) {
+      text = (
+        <>
+          Từ <b>{startLabel}</b>: cuối mỗi ngày cần báo cáo <b>tổng tiến độ từng đầu việc</b> theo
+          giai đoạn đang làm, cho mọi mốc đã log trong ngày.
+        </>
+      );
+    } else if (!todayRs || todayRs.state === 'none') {
+      text = 'Cuối ngày: báo cáo tổng tiến độ từng đầu việc của các mốc đã log hôm nay.';
+    } else if (todayRs.state === 'done') {
+      tone = 'is-done';
+      text = 'Đã báo cáo cuối ngày hôm nay.';
+      action = (
+        <button type="button" className="kml-btn kml-btn-text" onClick={() => setReportDay(today)}>
+          {canEdit ? 'Xem / sửa' : 'Xem'}
+        </button>
+      );
+    } else {
+      tone = 'is-warn';
+      text = (
+        <>
+          Cuối ngày cần báo cáo tổng tiến độ <b>{todayRs.missing.length} mốc</b>:{' '}
+          {todayRs.missing.map((m) => m.label).join(', ')}
+        </>
+      );
+      action = !locked && (
+        <button type="button" className="kml-btn kml-btn-filled" onClick={() => setReportDay(today)}>
+          Báo cáo ngay
+        </button>
+      );
+    }
+    return (
+      <section className={`kdr-card ${tone}`} aria-label="Báo cáo cuối ngày">
+        <div className="kdr-card-main">
+          <IcNote size={20} />
+          <div className="kdr-card-text">
+            <strong>Báo cáo cuối ngày</strong>
+            <span>{text}</span>
+          </div>
+          {action}
+        </div>
+        {missingDays.length > 0 && (
+          <div className="kdr-card-miss">
+            <IcWarn size={16} />
+            <span>
+              Còn thiếu:{' '}
+              {missingDays.map((d, i) => (
+                <span key={d}>
+                  {i > 0 && ', '}
+                  <button type="button" className="kdr-link" onClick={() => setReportDay(d)}>
+                    {dayLabel(d)}
+                  </button>
+                </span>
+              ))}
+            </span>
+          </div>
+        )}
+      </section>
+    );
+  })();
+
   const detail = detailId ? entries.find((e) => e.id === detailId) : undefined;
   const detailScore = detail ? scores[detail.id] : undefined;
 
@@ -1027,6 +1118,8 @@ export default function KpiMemberLog({
       )}
 
       {monthBar}
+
+      {!entriesLoading && reportCard}
 
       {/* Plan chung theo tuần: tuần hiện tại + tuần sau */}
       {!entriesLoading && shownWeekPlans.length > 0 && (
@@ -1172,6 +1265,36 @@ export default function KpiMemberLog({
           onClose={() => setWeekPlanEdit(null)}
         />
       )}
+
+      {reportDay &&
+        (() => {
+          // Hạn sửa: tới hết ngày làm việc kế tiếp; sheet khoá → chỉ xem.
+          const editable = !locked && canEditDayReport(reportDay, today);
+          return (
+            <KpiDayReportDialog
+              date={reportDay}
+              dayEntries={entries.filter((e) => e.date === reportDay)}
+              tasks={tasks ?? []}
+              releases={releases}
+              categories={categories}
+              reports={dayReports}
+              readOnly={!editable}
+              readOnlyNote={
+                editable
+                  ? undefined
+                  : locked
+                    ? 'Trang đang bị khoá — chỉ xem.'
+                    : 'Đã quá hạn sửa (hết ngày làm việc kế tiếp) — chỉ xem. Cần sửa thì báo leader.'
+              }
+              onSave={async (items) => {
+                const ok = await onSaveDayReport(reportDay, items);
+                if (ok) notify({ text: `Đã lưu báo cáo cuối ngày ${dayLabel(reportDay)}` });
+                return ok;
+              }}
+              onClose={() => setReportDay(null)}
+            />
+          );
+        })()}
 
       {estPickOpen && draft && (
         <KpiEstPickerDialog

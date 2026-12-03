@@ -17,6 +17,8 @@ import {
   overlapsLeave,
   parseHm,
   totalOf,
+  dayReportStatus,
+  type KpiDayReport,
   type KpiEntry,
   type KpiEntryRel,
   type KpiLeave,
@@ -35,6 +37,7 @@ import { formatDateVi } from '../../lib/reportFormat';
 import type { KpiEstRef } from '../../estTypes';
 import KpiEstPickerDialog from './KpiEstPickerDialog';
 import KpiWeekPlanDialog from './KpiWeekPlanDialog';
+import { DayReportTag } from './KpiDayReportDialog';
 
 interface Props {
   mode: 'member' | 'leader';
@@ -80,6 +83,10 @@ interface Props {
   onAcceptEntries?: (entries: KpiEntry[]) => void;
   /** Leader: xóa dòng (kèm điểm nếu có). */
   onDeleteWithScore?: (id: string) => void;
+  /** Báo cáo cuối ngày của member — có thì hiện tag trạng thái ở dòng ngày. */
+  dayReports?: Record<string, KpiDayReport>;
+  /** Bấm tag báo cáo cuối ngày của 1 ngày. */
+  onOpenDayReport?: (date: string) => void;
 }
 
 /** Mốc đang lưu của dòng có khớp lựa chọn này không: cùng task, cùng app + version,
@@ -207,6 +214,8 @@ export default function KpiLogTable({
   onScoreClick,
   onAcceptEntries,
   onDeleteWithScore,
+  dayReports,
+  onOpenDayReport,
 }: Props) {
   const [draft, setDraft] = useState<RowDraft | null>(null);
   // Field đang lỗi validate + thông báo (chỉ set khi bấm Lưu, gõ vào ô nào thì bỏ lỗi ô đó).
@@ -960,6 +969,18 @@ export default function KpiLogTable({
                           🏖 Nghỉ phép: {leaveLabel(leave)}
                         </span>
                       )}
+                      {dayReports &&
+                        onOpenDayReport &&
+                        (() => {
+                          const rs = dayReportStatus(date, list, dayReports[date], todayIso);
+                          return (
+                            <DayReportTag
+                              state={rs.state}
+                              missing={rs.missing}
+                              onClick={() => onOpenDayReport(date)}
+                            />
+                          );
+                        })()}
                     </td>
                     <td colSpan={2} className="kpi-day-add">
                       {canEdit && leave !== 'full' && (

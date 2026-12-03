@@ -309,6 +309,8 @@ export default function KpiSharePage() {
             kpiMemberName={sheet.meta?.memberName}
             onCompleteEst={onCompleteEst}
             locked={locked}
+            dayReports={sheet.dayReports}
+            onSaveDayReport={sheet.setDayReport}
             onAdd={sheet.addEntry}
             onUpdate={sheet.updateEntry}
             onDelete={sheet.deleteEntry}
