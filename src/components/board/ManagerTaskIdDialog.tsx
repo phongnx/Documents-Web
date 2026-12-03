@@ -1,15 +1,20 @@
 // Dialog ghép TaskID trang Manager (task.tohapp.com/mobile.php) cho từng nhánh của 1 plan tuần.
-// Nguồn: nút "Copy mẫu" của mục Import báo cáo ngày trên trang Manager (danh sách Dự án + TaskID).
-// Tự ghép theo tên dự án Manager (Khung app); dự án nhiều task → lần lượt theo thứ tự nhánh. Lưu
-// vào `mgrTaskId` của nhánh (ghi đường hẹp, không set cả plan). Không ghi gì lên trang Manager.
-import { useMemo, useState } from 'react';
+// Hai cách nhập:
+// - Dán nội dung nút "Copy mẫu" (mục Import báo cáo ngày) → tự ghép theo tên dự án Manager (Khung
+//   app); dự án nhiều task → lần lượt theo thứ tự nhánh.
+// - Gõ tay từng nhánh: TaskID đầy đủ, hoặc chỉ số ('9' → '<prefix>-<thứ 2 tuần>-009'); có mẫu thì
+//   ô gợi ý TaskID trong mẫu.
+// Lưu vào `mgrTaskId` của nhánh (ghi đường hẹp, không set cả plan). Không ghi gì lên trang Manager.
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { usePm } from '../../context/PmContext';
 import KpiDialog from './KpiDialog';
 import { IcLink, IcWarn } from './ksumIcons';
 import {
   autoAssignMgrTaskIds,
   mgrPlanWorkstreams,
+  mgrTaskIdPrefix,
   mgrTaskWeek,
+  normalizeMgrTaskId,
   parseMgrTemplate,
   resolveDashboardRows,
   type MgrTemplateTask,
@@ -19,13 +24,16 @@ import type { WeeklyPlan } from '../../pmTypes';
 
 interface Props {
   plan: WeeklyPlan;
+  /** Nhánh cần cuộn tới + focus ô nhập (mở từ chip TaskID trên Plan tuần). */
+  focus?: { pi: number; wi: number };
   onClose: () => void;
   /** Lưu xong: số nhánh đã đổi TaskID. */
   onSaved?: (changed: number) => void;
 }
 
-export default function ManagerTaskIdDialog({ plan, onClose, onSaved }: Props) {
+export default function ManagerTaskIdDialog({ plan, focus, onClose, onSaved }: Props) {
   const { apps, tasks, meta, setWorkstreamMgrTaskIds } = usePm();
+  const listId = useId();
   const list = useMemo(
     () =>
       mgrPlanWorkstreams({ plan, tasks, apps, rows: resolveDashboardRows(meta.dashboardRows, apps) }),
@@ -33,13 +41,23 @@ export default function ManagerTaskIdDialog({ plan, onClose, onSaved }: Props) {
   );
   const [raw, setRaw] = useState('');
   const [template, setTemplate] = useState<MgrTemplateTask[]>([]);
-  // Lựa chọn TaskID theo 'pi:wi' — mở dialog = TaskID đang lưu.
+  // Giá trị ô TaskID theo 'pi:wi' (chuỗi người dùng gõ) — mở dialog = TaskID đang lưu.
   const [pick, setPick] = useState<Map<string, string>>(
     () => new Map(list.map((x) => [`${x.pi}:${x.wi}`, x.w.mgrTaskId ?? ''])),
   );
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
+  const inputRefs = useRef(new Map<string, HTMLInputElement>());
+
+  // Mở từ chip của 1 nhánh → cuộn tới và focus ô nhập của nhánh đó.
+  useEffect(() => {
+    if (!focus) return;
+    const el = inputRefs.current.get(`${focus.pi}:${focus.wi}`);
+    el?.scrollIntoView({ block: 'center' });
+    el?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const onPaste = (text: string) => {
     setRaw(text);
@@ -56,15 +74,26 @@ export default function ManagerTaskIdDialog({ plan, onClose, onSaved }: Props) {
   const weeks = [...new Set(template.map((t) => mgrTaskWeek(t.id)).filter(Boolean))];
   const wrongWeek = weeks.length > 0 && weeks.some((w) => w !== plan.weekStart);
   const projectOf = new Map(template.map((t) => [t.id, t.project]));
+  const prefix = mgrTaskIdPrefix([
+    ...template.map((t) => t.id),
+    ...list.map((x) => x.w.mgrTaskId ?? '').filter(Boolean),
+  ]);
 
-  // TaskID đang chọn: dùng chung nhiều nhánh / có trong mẫu mà chưa ghép.
-  const chosen = [...pick.values()].filter(Boolean);
+  // Chuẩn hoá từng ô (số ngắn → TaskID đầy đủ; sai định dạng / sai tuần → lỗi).
+  const norm = new Map(
+    list.map((x) => {
+      const key = `${x.pi}:${x.wi}`;
+      return [key, normalizeMgrTaskId(pick.get(key) ?? '', plan.weekStart, prefix)];
+    }),
+  );
+  const hasError = [...norm.values()].some((n) => n.error);
+  const chosen = [...norm.values()].map((n) => (n.error ? '' : n.id)).filter(Boolean);
   const shared = [...new Set(chosen.filter((id, i) => chosen.indexOf(id) !== i))];
   const unused = template.filter((t) => !chosen.includes(t.id));
-  const assigned = list.filter((x) => pick.get(`${x.pi}:${x.wi}`)).length;
+  const assigned = chosen.length;
 
   const save = async () => {
-    if (saving) return;
+    if (saving || hasError) return;
     setSaving(true);
     setErr('');
     try {
@@ -74,7 +103,7 @@ export default function ManagerTaskIdDialog({ plan, onClose, onSaved }: Props) {
           pi: x.pi,
           wi: x.wi,
           title: x.w.title,
-          mgrTaskId: pick.get(`${x.pi}:${x.wi}`) || null,
+          mgrTaskId: norm.get(`${x.pi}:${x.wi}`)?.id || null,
         })),
       );
       onSaved?.(n);
@@ -102,7 +131,7 @@ export default function ManagerTaskIdDialog({ plan, onClose, onSaved }: Props) {
           <button
             type="button"
             className="kml-btn kml-btn-filled"
-            disabled={!dirty || saving || wrongWeek}
+            disabled={!dirty || saving || wrongWeek || hasError}
             onClick={() => void save()}
           >
             {saving ? 'Đang lưu…' : 'Lưu'}
@@ -111,15 +140,15 @@ export default function ManagerTaskIdDialog({ plan, onClose, onSaved }: Props) {
       }
     >
       <p className="mti-help">
-        Trên trang Manager: mục <b>Import báo cáo ngày</b> → bấm <b>Copy mẫu</b> (dạng Excel hoặc
-        Text đều được), rồi dán vào ô dưới. Dự án có nhiều task được ghép lần lượt theo thứ tự
-        nhánh, kiểm lại ở cột TaskID.
+        Gõ TaskID cho từng nhánh: số (VD <b>9</b> → {prefix}-{plan.weekStart.replace(/-/g, '')}-009) hoặc
+        TaskID đầy đủ. Hoặc trên trang Manager: mục <b>Import báo cáo ngày</b> → bấm <b>Copy mẫu</b>, dán
+        vào ô dưới để ghép tự động (dự án nhiều task ghép lần lượt theo thứ tự nhánh, kiểm lại cột TaskID).
       </p>
       <textarea
         className="kml-input mti-paste"
         rows={3}
         value={raw}
-        placeholder="Dán nội dung Copy mẫu…"
+        placeholder="Dán nội dung Copy mẫu… (không bắt buộc)"
         aria-label="Nội dung Copy mẫu của trang Manager"
         onChange={(e) => onPaste(e.target.value)}
       />
@@ -133,53 +162,58 @@ export default function ManagerTaskIdDialog({ plan, onClose, onSaved }: Props) {
         </p>
       )}
 
+      {/* Gợi ý TaskID từ mẫu đã dán cho mọi ô nhập. */}
+      <datalist id={listId}>
+        {template.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.project}
+          </option>
+        ))}
+      </datalist>
+
       <ol className="mti-rows">
         {list.map((x) => {
           const key = `${x.pi}:${x.wi}`;
           const cur = pick.get(key) ?? '';
-          const same = template.filter((t) => t.project === x.mgrName);
-          const other = template.filter((t) => t.project !== x.mgrName);
-          // TaskID đang chọn không có trong mẫu vừa dán (mẫu cũ / chưa dán) → vẫn hiện để giữ.
-          const extra = cur && !template.some((t) => t.id === cur) ? cur : '';
+          const n = norm.get(key)!;
+          const expanded = !n.error && n.id && n.id !== cur.trim();
+          const notInTpl = !n.error && n.id && template.length > 0 && !template.some((t) => t.id === n.id);
           return (
-            <li key={key} className="mti-row">
+            <li key={key} className={`mti-row${focus && `${focus.pi}:${focus.wi}` === key ? ' is-focus' : ''}`}>
               <span className="mti-ws">
                 <small>{x.mgrName}</small>
                 <span>
                   {x.pr.name} · <b>{x.w.title || '(chưa đặt tên)'}</b>
                 </span>
               </span>
-              <select
-                className={`kml-input mti-sel${cur ? '' : ' is-empty'}`}
-                value={cur}
-                aria-label={`TaskID của nhánh ${x.w.title} (${x.pr.name})`}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setPick((m) => new Map(m).set(key, v));
-                  setDirty(true);
-                }}
-              >
-                <option value="">— Chưa ghép —</option>
-                {extra && <option value={extra}>{extra} (đang lưu)</option>}
-                {same.length > 0 && (
-                  <optgroup label={x.mgrName}>
-                    {same.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.id}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {other.length > 0 && (
-                  <optgroup label="Dự án khác">
-                    {other.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.project} · {t.id}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
+              <span className="mti-in">
+                <input
+                  ref={(el) => {
+                    if (el) inputRefs.current.set(key, el);
+                    else inputRefs.current.delete(key);
+                  }}
+                  className={`kml-input mti-sel${n.error ? ' is-err' : ''}`}
+                  list={listId}
+                  value={cur}
+                  placeholder="Chưa ghép · gõ số hoặc TaskID"
+                  aria-label={`TaskID của nhánh ${x.w.title} (${x.pr.name})`}
+                  aria-invalid={n.error ? true : undefined}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setPick((m) => new Map(m).set(key, v));
+                    setDirty(true);
+                  }}
+                />
+                {n.error ? (
+                  <small className="mti-msg is-err">{n.error}</small>
+                ) : expanded ? (
+                  <small className="mti-msg">→ {n.id}</small>
+                ) : notInTpl ? (
+                  <small className="mti-msg is-warn">Không có trong Copy mẫu</small>
+                ) : n.id && projectOf.get(n.id) && projectOf.get(n.id) !== x.mgrName ? (
+                  <small className="mti-msg is-warn">TaskID của {projectOf.get(n.id)}</small>
+                ) : null}
+              </span>
             </li>
           );
         })}

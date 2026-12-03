@@ -332,6 +332,34 @@ export function mgrTaskWeek(id: string): string {
 
 const taskSeq = (id: string) => Number(id.match(/-(\d+)$/)?.[1] ?? 0);
 
+/** Tiền tố team của TaskID ('mobile' trong 'mobile-20261130-009') — lấy theo TaskID đã có,
+ *  chưa có thì 'mobile'. */
+export function mgrTaskIdPrefix(ids: string[]): string {
+  for (const id of ids) {
+    const m = id.match(/^(.+)-\d{8}-\d+$/);
+    if (m) return m[1];
+  }
+  return 'mobile';
+}
+
+/** Chuẩn hoá TaskID gõ tay: rỗng → bỏ ghép; chỉ số ('9', '009') → '<prefix>-<thứ 2 tuần>-009';
+ *  còn lại phải đúng dạng TaskID và thuộc đúng tuần của plan. `error` có giá trị = không lưu được. */
+export function normalizeMgrTaskId(
+  raw: string,
+  weekStart: string,
+  prefix: string,
+): { id: string; error?: string } {
+  const s = raw.trim();
+  if (!s) return { id: '' };
+  if (/^\d{1,4}$/.test(s))
+    return { id: `${prefix}-${weekStart.replace(/-/g, '')}-${s.padStart(3, '0')}` };
+  if (!MGR_TASKID_RE.test(s))
+    return { id: s, error: 'Sai định dạng: nhập số (VD 9) hoặc TaskID đầy đủ' };
+  const wk = mgrTaskWeek(s);
+  if (wk !== weekStart) return { id: s, error: `TaskID của tuần ${wk.slice(8)}/${wk.slice(5, 7)}, không phải tuần plan` };
+  return { id: s };
+}
+
 /** Gợi ý TaskID cho từng nhánh (khoá 'pi:wi'): nhánh đã ghép TaskID còn trong mẫu thì giữ; còn
  *  lại ghép theo tên dự án Manager, nhiều task cùng dự án thì lần lượt theo thứ tự nhánh ↔ số
  *  TaskID tăng dần (thứ tự trang Manager cấp khi dán plan). Nhánh không còn TaskID nào → ''. */

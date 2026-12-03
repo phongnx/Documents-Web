@@ -286,6 +286,9 @@ interface Props {
   clamp?: boolean;
   /** Mở trang Tổng quan (editor tự hỏi lưu nếu còn thay đổi). */
   onOpenOverview: () => void;
+  /** Có → mỗi nhánh hiện chip TaskID trang Manager (bấm = mở dialog ghép tại nhánh đó).
+   *  pi / wi là chỉ số GỐC trong plan (khung này sắp lại nhánh theo ngày chỉ để hiển thị). */
+  onTaskId?: (pi: number, wi: number) => void;
 }
 
 // Thân thẻ dự án: khi `clamp`, cao tối đa ~8 dòng (CSS), đo tràn thật bằng ResizeObserver
@@ -335,6 +338,7 @@ export default function PlanPreviewPane({
   wide,
   clamp,
   onOpenOverview,
+  onTaskId,
 }: Props) {
   // Nhánh trong mỗi dự án: mốc gần nhất lên trên (chỉ hiển thị, không đổi dữ liệu).
   const projects = sortPlanWorkstreamsByDate(plan, tasks, apps, releaseKeys).projects.map((p, i) => ({ p, i }));
@@ -453,6 +457,23 @@ export default function PlanPreviewPane({
                 <b>{w.title.trim() || '(chưa đặt tên)'}</b>
                 {headChip}
                 <span className="kml-spacer" />
+                {onTaskId &&
+                  (() => {
+                    // Chỉ số gốc của nhánh (sort giữ nguyên object nhánh).
+                    const owi = plan.projects?.[i]?.workstreams?.indexOf(w) ?? -1;
+                    if (owi < 0) return null;
+                    const tid = w.mgrTaskId;
+                    return (
+                      <button
+                        type="button"
+                        className={`plpv-tid${tid ? '' : ' is-empty'}`}
+                        title={tid ? `TaskID trang Manager: ${tid} — bấm để sửa` : 'Nhập TaskID trang Manager'}
+                        onClick={() => onTaskId(i, owi)}
+                      >
+                        {tid ? `#${tid.replace(/^.*-(\d+)$/, '$1')}` : '+ TaskID'}
+                      </button>
+                    );
+                  })()}
                 {rel && st === 'done' ? (
                   <span className="pl-st is-done is-rel">
                     <IcRocket size={14} />

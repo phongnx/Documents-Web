@@ -5336,7 +5336,21 @@ a.pl-src:hover { color: var(--primary); text-decoration: underline; }
 }
 .mti-ws { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
 .mti-ws small { color: var(--muted); font-size: 12px; }
-.mti-sel { height: 40px; font-size: 13px; }
+.mti-sel { height: 40px; font-size: 13px; width: 100%; }
+.mti-sel.is-err { border-color: var(--neg); }
+.mti-in { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mti-msg { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.mti-msg.is-err { color: var(--neg); }
+.mti-msg.is-warn { color: var(--warn); }
+.mti-row.is-focus { background: var(--base-bg); border-radius: 8px; padding-left: 8px; padding-right: 8px; }
+/* Chip TaskID trang Manager trên header nhánh (khung xem trước Plan tuần). */
+.plpv-tid {
+  flex: none; height: 24px; padding: 0 8px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--border); background: transparent; color: var(--text);
+  font-family: inherit; font-size: 12px; font-weight: 600; line-height: 22px; white-space: nowrap;
+}
+.plpv-tid.is-empty { border-style: dashed; color: var(--muted); font-weight: 500; }
+.plpv-tid:hover { background: var(--hover-bg); }
 .mti-sel.is-empty, .mrp-f select.is-empty { color: var(--muted); }
 .mti-note {
   display: flex; gap: 8px; align-items: flex-start; margin: 8px 0 0; padding: 8px 10px;

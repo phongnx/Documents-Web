@@ -123,7 +123,12 @@ export default function BoardPlanListPage() {
   const [rowsOpen, setRowsOpen] = useState(false);
   // Plan đang mở dialog ghép TaskID trang Manager (id → đọc bản mới nhất từ context).
   const [taskIdPlanId, setTaskIdPlanId] = useState<string | null>(null);
-  const setTaskIdPlan = (p: WeeklyPlan) => setTaskIdPlanId(p.id);
+  // Nhánh cần focus khi mở dialog từ chip TaskID trong khung xem trước.
+  const [taskIdFocus, setTaskIdFocus] = useState<{ pi: number; wi: number } | undefined>();
+  const setTaskIdPlan = (p: WeeklyPlan, focus?: { pi: number; wi: number }) => {
+    setTaskIdFocus(focus);
+    setTaskIdPlanId(p.id);
+  };
   const taskIdPlan = taskIdPlanId ? plans.find((x) => x.id === taskIdPlanId) : undefined;
   const mgrIdStat = (p: WeeklyPlan) => {
     const ws = (p.projects ?? []).flatMap((pr) => pr.workstreams ?? []);
@@ -766,6 +771,7 @@ export default function BoardPlanListPage() {
               wide={rail}
               clamp
               onOpenOverview={() => navigate('/board')}
+              onTaskId={(pi, wi) => setTaskIdPlan(selected, { pi, wi })}
             />
           </div>
         </>
@@ -992,6 +998,7 @@ export default function BoardPlanListPage() {
       {taskIdPlan && (
         <ManagerTaskIdDialog
           plan={taskIdPlan}
+          focus={taskIdFocus}
           onClose={() => setTaskIdPlanId(null)}
           onSaved={(n) => notify({ text: n ? `Đã lưu TaskID cho ${n} nhánh` : 'TaskID không đổi' })}
         />
