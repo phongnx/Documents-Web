@@ -64,7 +64,9 @@ import {
   type PlanProject,
   type PlanTimelineItem,
   type PlanWorkstream,
+  type TaskItem,
   type WeeklyPlan,
+  DONE_STATUS,
 } from '../pmTypes';
 import { buildDetailedHtml, buildReleaseTestHtml } from '../lib/planExport';
 import { taskLines } from '../lib/planAutofill';
@@ -77,6 +79,7 @@ import {
   msVersion,
   reconcileTimeline,
   sortPlanWorkstreamsByDate,
+  tasksMissingFromPlan,
   timelineRowSource,
   tokensOf,
 } from '../lib/planProgress';
@@ -271,6 +274,8 @@ function PlanEditor({ id }: { id: string }) {
   } = useDocuments();
   // Export trùng tên đang chờ chọn Huỷ / Bỏ qua / Ghi đè; export xong → dialog kết quả.
   const [expDup, setExpDup] = useState<{ job: ExportJob; existingId: string } | null>(null);
+  // Hỏi lại trước khi export khi có task kết thúc trong tuần mà chưa có trong plan.
+  const [missAsk, setMissAsk] = useState<{ kind: 'detailed' | 'release'; list: TaskItem[] } | null>(null);
   const [expDone, setExpDone] = useState<(ExportJob & { docId: string; replaced: boolean }) | null>(null);
   // Cache id folder vừa tạo trong phiên: export 2 bản liên tiếp trước khi onValue
   // dội folder mới về sẽ không tạo folder trùng.
@@ -881,6 +886,18 @@ function PlanEditor({ id }: { id: string }) {
     }
   };
 
+  // Trước khi export: task chưa xong của app trong plan, kết thúc trong tuần mà chưa nằm trong
+  // nhánh nào → hỏi lại (file export chỉ phản ánh plan).
+  const askExport = (kind: 'detailed' | 'release') => {
+    const list = tasksMissingFromPlan(
+      { weekStart: form.weekStart, weekEnd: form.weekEnd, projects: toData(form).projects },
+      tasks,
+      DONE_STATUS,
+    );
+    if (list.length) setMissAsk({ kind, list });
+    else void exportHtml(kind);
+  };
+
   const confirmDelete = async () => {
     setDelAsk(false);
     setDeleting(true);
@@ -934,7 +951,7 @@ function PlanEditor({ id }: { id: string }) {
         disabled={exportBlocked}
         onClick={() => {
           setMenuFor(null);
-          void exportHtml('detailed');
+          askExport('detailed');
         }}
       >
         <IcDoc size={18} />
@@ -949,7 +966,7 @@ function PlanEditor({ id }: { id: string }) {
         disabled={exportBlocked}
         onClick={() => {
           setMenuFor(null);
-          void exportHtml('release');
+          askExport('release');
         }}
       >
         <IcRocket size={18} />
@@ -2397,6 +2414,31 @@ function PlanEditor({ id }: { id: string }) {
           <ul className="k-list">
             {syncAsk.list.map((s, i) => (
               <li key={i}>{s}</li>
+            ))}
+          </ul>
+        </KsumConfirmDialog>
+      )}
+
+      {missAsk && (
+        <KsumConfirmDialog
+          tone="warn"
+          icon={<IcWarn size={20} />}
+          title={`${missAsk.list.length} task kết thúc trong tuần chưa có trong plan`}
+          subtitle="Các task này sẽ không có trong file export. Thêm vào plan trước nếu cần, hoặc vẫn export."
+          confirmLabel="Vẫn export"
+          onCancel={() => setMissAsk(null)}
+          onConfirm={() => {
+            const kind = missAsk.kind;
+            setMissAsk(null);
+            void exportHtml(kind);
+          }}
+        >
+          <ul className="k-list">
+            {missAsk.list.map((t) => (
+              <li key={t.id}>
+                {apps.find((a) => a.id === t.appId)?.name ?? 'App'} · {t.title} · kết thúc{' '}
+                {weekdayVN(t.endDate!)} {formatDayMonth(t.endDate!)}
+              </li>
             ))}
           </ul>
         </KsumConfirmDialog>

@@ -7,9 +7,9 @@ import {
   type TaskItem,
   type WeeklyPlan,
 } from '../pmTypes';
-import { weekdayVN } from './pmDates';
+import { isoLocal, weekdayVN } from './pmDates';
 import { taskMilestoneDate } from './planAutofill';
-import { FIRST_BUILD_LABEL, wsFirstBuild } from './planProgress';
+import { FIRST_BUILD_LABEL, wsFirstBuildInWeek } from './planProgress';
 import { escHtml as esc, parseItemLines, renderItemsHtml } from './planItems';
 
 // Sinh 2 file HTML tĩnh từ 1 WeeklyPlan, bám sát 2 template mẫu trong docs/plan.
@@ -221,9 +221,10 @@ export function buildDetailedHtml(
 ): string {
   const projects = plan.projects ?? [];
   const allWs = projects.flatMap((p) => p.workstreams ?? []);
-  // Mốc build bản đầu tiên (nhánh task mới chưa Testing, ngày = Ngày kết thúc task nguồn) —
-  // tính lúc xuất, không có trong dữ liệu plan. Nhánh có mốc này KHÔNG vào nhóm build test.
-  const firstBuildOf = (w: PlanWorkstream) => wsFirstBuild(w, tasks ?? [], releaseKeys);
+  // Mốc build bản đầu tiên (nhánh chưa Testing — kể cả nhánh release, ngày = Ngày kết thúc
+  // task nguồn; chỉ mốc trong tuần / quá hạn / chưa có ngày — wsFirstBuildInWeek) — tính lúc
+  // xuất, không có trong dữ liệu plan. Nhánh có mốc này KHÔNG vào nhóm build test.
+  const firstBuildOf = (w: PlanWorkstream) => wsFirstBuildInWeek(plan, w, tasks ?? [], releaseKeys);
   const isTestOnly = (w: PlanWorkstream) => isTestWs(w, releaseKeys) && !firstBuildOf(w);
   // 2 ô release / test đếm theo DỰ ÁN (1 dự án nhiều mốc vẫn tính 1), khớp mục Milestone.
   const releaseCount = groupByProject(projects, (w) => isReleaseWs(w, releaseKeys)).length;
@@ -237,11 +238,14 @@ export function buildDetailedHtml(
           const meta = catMeta(w.category);
           const items = renderItemsHtml(w.items ?? [], '          ');
           const fb = firstBuildOf(w);
-          const ms = w.milestone
-            ? `\n          <div class="milestone ${isReleaseWs(w, releaseKeys) ? 'release' : 'test'}">→ ${esc(msWithVersion(w, tasks))}</div>`
-            : fb
-              ? `\n          <div class="milestone first-build">→ ${esc(FIRST_BUILD_LABEL)} (${fb.date ? `dự kiến ${esc(dm(fb.date))}` : 'chưa có ngày'})</div>`
-              : '';
+          // Nhánh release chưa Testing có cả 2 dòng: mốc release + mốc build bản đầu tiên.
+          const ms =
+            (w.milestone
+              ? `\n          <div class="milestone ${isReleaseWs(w, releaseKeys) ? 'release' : 'test'}">→ ${esc(msWithVersion(w, tasks))}</div>`
+              : '') +
+            (fb
+              ? `\n          <div class="milestone first-build">→ ${esc(FIRST_BUILD_LABEL)} (${fb.date ? `dự kiến ${esc(dm(fb.date))}${fb.late ? ', quá hạn' : ''}` : 'chưa có ngày'})</div>`
+              : '');
           return `        <div class="workstream">
           <h4 class="workstream-title">${esc(w.title)} <span class="badge ${meta.badgeClass}">${esc(meta.label)}</span></h4>
 ${items}${ms}
@@ -297,10 +301,11 @@ ${streams}
   const fbSummary = fbGroups
     .map((g) =>
       msLine(g, (w) => {
-        const d = firstBuildOf(w)?.date ?? '';
+        const fb = firstBuildOf(w);
+        const d = fb?.date ?? '';
         const inWeek = !!d && plan.weekStart <= d && d <= plan.weekEnd;
         const when = d
-          ? `${esc(dm(d))}${inWeek ? ` <em>(${esc(weekdayVN(d))})</em>` : ''}`
+          ? `${esc(dm(d))}${inWeek ? ` <em>(${esc(weekdayVN(d))})</em>` : ''}${fb?.late ? ' <em>(quá hạn)</em>' : ''}`
           : '<em>chưa có ngày</em>';
         return w.title.trim() ? `${esc(w.title.trim())} → ${when}` : when;
       }),
@@ -421,6 +426,13 @@ const RELEASE_TEST_CSS = `
     .badge.release { background: var(--release); }
     .badge.test { background: var(--test); }
     .badge.timeline { background: var(--timeline); }
+    .badge.other { background: #64748b; }
+    .badge.first-build { background: #0891b2; }
+    /* Mốc build bản đầu tiên của nhánh (ngày = Ngày kết thúc task nguồn). */
+    .ws-branch .first-build { margin: 0 0 8px; color: #0e7490; font-weight: 700; }
+    .ws-branch .first-build.is-late { color: #dc2626; }
+    .fb-list { margin: 0; padding-left: 22px; }
+    .fb-list em { color: var(--muted); font-style: normal; }
     .workstream {
       padding: 18px 18px 16px; margin-bottom: 16px; background: #fafafa;
       border: 1px solid var(--border); border-radius: 14px;
@@ -483,15 +495,46 @@ const rtSub = (w: PlanWorkstream, tasks?: TaskItem[]) =>
     ? msWithVersion(w, tasks)
     : [w.title.trim(), srcVersions(w, tasks)].filter(Boolean).join(' ');
 
-// 1 dự án trong bản release/test: h3 = "roman. project", mỗi nhánh = dòng phụ + đầu việc.
-function rtProject(g: ProjectGroup, index: number, tasks?: TaskItem[]): string {
+// Mốc build bản đầu tiên của 1 nhánh trong bản release/test (wsFirstBuild — cùng luật bản chi
+// tiết / Copy trang Manager): text hiển thị + cờ quá hạn; null = nhánh không có mốc này.
+type FirstBuildOf = (w: PlanWorkstream) => { text: string; date: string; late: boolean } | null;
+function firstBuildFn(
+  plan: WeeklyPlan,
+  releaseKeys: Set<string>,
+  tasks: TaskItem[] | undefined,
+): FirstBuildOf {
+  const today = isoLocal(new Date());
+  return (w) => {
+    // Kể cả nhánh release chưa Testing; bỏ mốc ở tuần sau (wsFirstBuildInWeek).
+    const fb = wsFirstBuildInWeek(plan, w, tasks ?? [], releaseKeys);
+    if (!fb) return null;
+    const d = fb.date;
+    if (!d) return { text: `${FIRST_BUILD_LABEL}: chưa có ngày`, date: '', late: false };
+    const inWeek = plan.weekStart <= d && d <= plan.weekEnd;
+    // Quá hạn: ngày trước tuần plan, hoặc trong tuần nhưng đã qua lúc xuất mà nhánh chưa Testing.
+    const late = fb.late || d < today;
+    return {
+      text: `${FIRST_BUILD_LABEL}: dự kiến ${inWeek ? `${weekdayVN(d)} · ${dm(d)}` : dm(d)}${late ? ' (quá hạn)' : ''}`,
+      date: d,
+      late,
+    };
+  };
+}
+
+// 1 dự án trong bản release/test: h3 = "roman. project", mỗi nhánh = dòng phụ (+ mốc build bản
+// đầu tiên) + đầu việc.
+function rtProject(g: ProjectGroup, index: number, tasks: TaskItem[] | undefined, fbOf: FirstBuildOf): string {
   const branches = g.ws
     .map((w) => {
       const sub = rtSub(w, tasks);
       const subLine = sub ? `          <p class="sub-title">${esc(sub)}</p>\n` : '';
+      const fb = fbOf(w);
+      const fbLine = fb
+        ? `          <p class="first-build${fb.late ? ' is-late' : ''}">→ ${esc(fb.text)}</p>\n`
+        : '';
       const items = renderItemsHtml(w.items ?? [], '          ');
       return `        <div class="ws-branch">
-${subLine}${items}
+${subLine}${fbLine}${items}
         </div>`;
     })
     .join('\n');
@@ -505,7 +548,12 @@ ${branches}
 // đầu việc đã bỏ marker; dự án cách nhau 1 dòng trống. Dự án có ≥ 2 nhánh trong khối thì
 // thêm dòng "Dòng phụ:" (kèm mã release) trước đầu việc mỗi nhánh để các mốc không trộn
 // vào nhau; dự án 1 nhánh thì mã release gắn vào dòng tên dự án ("III. Outlook, Hotmail v1.29").
-function rtCopyText(heading: string, groups: ProjectGroup[], tasks?: TaskItem[]): string {
+function rtCopyText(
+  heading: string,
+  groups: ProjectGroup[],
+  tasks: TaskItem[] | undefined,
+  fbOf: FirstBuildOf,
+): string {
   const blocks = groups.map((g, i) => {
     const multi = g.ws.length > 1;
     const ver = multi ? '' : wsVersion(g.ws[0], tasks);
@@ -513,6 +561,8 @@ function rtCopyText(heading: string, groups: ProjectGroup[], tasks?: TaskItem[])
     for (const w of g.ws) {
       const sub = rtSub(w, tasks).replace(/:+$/, '');
       if (multi && sub) lines.push(`${sub}:`);
+      const fb = fbOf(w);
+      if (fb) lines.push(`→ ${fb.text}`);
       for (const n of parseItemLines(w.items ?? [])) lines.push(n.text);
     }
     return lines.join('\n');
@@ -524,12 +574,13 @@ function rtCopyText(heading: string, groups: ProjectGroup[], tasks?: TaskItem[])
 function rtCopyParts(
   heading: string,
   groups: ProjectGroup[],
-  tasks?: TaskItem[],
+  tasks: TaskItem[] | undefined,
+  fbOf: FirstBuildOf,
 ): { btn: string; src: string } {
   if (groups.length === 0) return { btn: '', src: '' };
   return {
     btn: '<button type="button" class="copy-btn">Copy</button>',
-    src: `      <textarea class="copy-src" hidden readonly aria-label="Nội dung copy">${esc(rtCopyText(heading, groups, tasks))}</textarea>\n`,
+    src: `      <textarea class="copy-src" hidden readonly aria-label="Nội dung copy">${esc(rtCopyText(heading, groups, tasks, fbOf))}</textarea>\n`,
   };
 }
 
@@ -575,14 +626,49 @@ export function buildReleaseTestHtml(
   // Task nguồn (tùy chọn) — để nối mã release (version) vào milestone chưa ghi version.
   tasks?: TaskItem[],
 ): string {
-  const projects = plan.projects ?? [];
-  // Gom theo dự án: 1 dự án nhiều nhánh/mốc = 1 mục trong mỗi khối.
+  // Dự án "Others" (việc chung, nghiên cứu team) không đưa vào bản gửi tester.
+  const projects = (plan.projects ?? []).filter((p) => p.name.trim().toLowerCase() !== 'others');
+  const fbOf = firstBuildFn(plan, releaseKeys, tasks);
+  // Gom theo dự án: 1 dự án nhiều nhánh/mốc = 1 mục trong mỗi khối. Mỗi nhánh vào ĐÚNG 1
+  // khối: release → Build Release; nhánh cần theo dõi (isTrackedWs) → Build Test; nhánh loại
+  // Khác / Plan chưa có milestone mà đang Testing hoặc có bản build trong tuần (mốc build bản
+  // đầu tiên trong tuần / quá hạn) → cũng Build Test (chốt 07/12/2026); còn lại → Khác /
+  // Nghiên cứu — để file có đủ mọi nhánh.
+  const buildsThisWeek = (w: PlanWorkstream) => {
+    const fb = fbOf(w);
+    return (w.state ?? 'todo') === 'testing' || (!!fb && !!fb.date);
+  };
+  const isTestBlock = (w: PlanWorkstream) =>
+    !isReleaseWs(w, releaseKeys) && (isTestWs(w, releaseKeys) || buildsThisWeek(w));
+  const isOther = (w: PlanWorkstream) => !isReleaseWs(w, releaseKeys) && !isTestBlock(w);
   const releaseGroups = groupByProject(projects, (w) => isReleaseWs(w, releaseKeys));
-  const testGroups = groupByProject(projects, (w) => isTestWs(w, releaseKeys));
-  const releaseWs = releaseGroups.map((g, i) => rtProject(g, i, tasks));
-  const testWs = testGroups.map((g, i) => rtProject(g, i, tasks));
-  const releaseCopy = rtCopyParts('Build Release', releaseGroups, tasks);
-  const testCopy = rtCopyParts('Build Test & fix bugs', testGroups, tasks);
+  const testGroups = groupByProject(projects, isTestBlock);
+  const otherGroups = groupByProject(projects, isOther);
+  const releaseWs = releaseGroups.map((g, i) => rtProject(g, i, tasks, fbOf));
+  const testWs = testGroups.map((g, i) => rtProject(g, i, tasks, fbOf));
+  const otherWs = otherGroups.map((g, i) => rtProject(g, i, tasks, fbOf));
+  const releaseCopy = rtCopyParts('Build Release', releaseGroups, tasks, fbOf);
+  const testCopy = rtCopyParts('Build Test & fix bugs', testGroups, tasks, fbOf);
+  const otherCopy = rtCopyParts('Khác / Nghiên cứu', otherGroups, tasks, fbOf);
+
+  // Mốc build bản đầu tiên: "Dự án · Nhánh → Thứ x · dd/mm", theo ngày (chưa có ngày cuối).
+  const fbRows = projects
+    .flatMap((p) =>
+      (p.workstreams ?? []).map((w) => ({ p, w, fb: fbOf(w) })),
+    )
+    .filter((x): x is { p: (typeof projects)[number]; w: PlanWorkstream; fb: NonNullable<ReturnType<FirstBuildOf>> } => !!x.fb)
+    .sort((a, b) => (a.fb.date || '9999').localeCompare(b.fb.date || '9999'));
+  const fbList = fbRows
+    .map(({ p, w, fb }) => {
+      const who = [p.name.trim(), w.title.trim()].filter(Boolean).join(' · ');
+      const when = fb.text.replace(`${FIRST_BUILD_LABEL}: `, '');
+      return `        <li><strong>${esc(who)}</strong> → ${esc(when)}</li>`;
+    })
+    .join('\n');
+
+  // Đánh số khối theo các khối có mặt (khối Khác / Mốc build chỉ hiện khi có nhánh).
+  let no = 0;
+  const badgeNo = () => ++no;
 
   // Sort theo dòng thời gian (plan cũ chưa lưu lại có thể đang lệch thứ tự).
   const timeline = sortTimeline(plan.timeline ?? [])
@@ -614,17 +700,37 @@ export function buildReleaseTestHtml(
     </header>
 
     <section class="section">
-      <h2 class="section-title"><span class="badge release">1</span>Build Release${releaseCopy.btn}</h2>
+      <h2 class="section-title"><span class="badge release">${badgeNo()}</span>Build Release${releaseCopy.btn}</h2>
 ${releaseCopy.src}${releaseWs.join('\n\n') || '      <p>Chưa có mục release.</p>'}
     </section>
 
     <section class="section">
-      <h2 class="section-title"><span class="badge test">2</span>Build Test${testCopy.btn}</h2>
+      <h2 class="section-title"><span class="badge test">${badgeNo()}</span>Build Test${testCopy.btn}</h2>
 ${testCopy.src}${testWs.join('\n\n') || '      <p>Chưa có mục test.</p>'}
     </section>
-
+${
+  otherWs.length
+    ? `
     <section class="section">
-      <h2 class="section-title"><span class="badge timeline">3</span>Timeline Release</h2>
+      <h2 class="section-title"><span class="badge other">${badgeNo()}</span>Khác / Nghiên cứu${otherCopy.btn}</h2>
+${otherCopy.src}${otherWs.join('\n\n')}
+    </section>
+`
+    : ''
+}${
+  fbRows.length
+    ? `
+    <section class="section">
+      <h2 class="section-title"><span class="badge first-build">${badgeNo()}</span>Mốc build bản đầu tiên</h2>
+      <ul class="fb-list">
+${fbList}
+      </ul>
+    </section>
+`
+    : ''
+}
+    <section class="section">
+      <h2 class="section-title"><span class="badge timeline">${badgeNo()}</span>Timeline Release</h2>
       <ul class="timeline-list">
 ${timeline || '        <li class="timeline-item"><span class="timeline-release">Chưa có timeline.</span></li>'}
       </ul>

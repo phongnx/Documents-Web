@@ -718,6 +718,74 @@ export function wsFirstBuild(
   return { date: src.map((t) => t.endDate ?? '').filter(Boolean).sort()[0] ?? '' };
 }
 
+/** Như wsFirstBuild nhưng TÍNH CẢ nhánh release (Loại Release / milestone Release) chưa
+ *  Testing (chốt 07/12/2026: task release đang làm cũng có mốc build bản đầu tiên = Ngày kết
+ *  thúc). Dùng cho khung xem trước plan + 2 bản export; Copy trang Manager vẫn dùng
+ *  wsFirstBuild (giữ "Build release vX" + ngày release). Milestone KHÔNG phải release (Test/Fix…)
+ *  → không có mốc. */
+export function wsFirstBuildAll(
+  w: PlanWorkstream,
+  tasks: TaskItem[],
+  releaseKeys: Set<string>,
+): { date: string } | null {
+  if (w.milestone && !releaseKeys.has(w.milestone.type)) return null;
+  if (w.category === 'test' || /test|fix|bug/.test(catMeta(w.category).label.toLowerCase())) return null;
+  const st = w.state ?? 'todo';
+  if (st !== 'todo' && st !== 'doing' && st !== 'blocked') return null;
+  const src = (w.sourceTaskIds ?? [])
+    .map((id) => tasks.find((t) => t.id === id))
+    .filter((t): t is TaskItem => !!t);
+  if (src.length === 0) return null;
+  return { date: src.map((t) => t.endDate ?? '').filter(Boolean).sort()[0] ?? '' };
+}
+
+/** Mốc build bản đầu tiên cho BẢN EXPORT (chốt 07/12/2026): chỉ giữ mốc có ngày trong tuần plan,
+ *  ngày trước tuần (late = quá hạn — nhánh vẫn chưa Testing) hoặc chưa có ngày; mốc ở tuần sau
+ *  → null (không ghi). */
+export function wsFirstBuildInWeek(
+  plan: Pick<WeeklyPlan, 'weekStart' | 'weekEnd'>,
+  w: PlanWorkstream,
+  tasks: TaskItem[],
+  releaseKeys: Set<string>,
+): { date: string; late: boolean } | null {
+  const fb = wsFirstBuildAll(w, tasks, releaseKeys);
+  if (!fb) return null;
+  if (fb.date && fb.date > plan.weekEnd) return null;
+  return { date: fb.date, late: !!fb.date && fb.date < plan.weekStart };
+}
+
+/** Task chưa xong của các app có trong plan, Ngày kết thúc nằm trong tuần plan nhưng KHÔNG thuộc
+ *  nhánh nào — để nhắc trước khi export (chỉ đọc, không sửa plan). */
+export function tasksMissingFromPlan(
+  plan: Pick<WeeklyPlan, 'weekStart' | 'weekEnd' | 'projects'>,
+  tasks: TaskItem[],
+  doneStatus: string,
+): TaskItem[] {
+  const inPlan = new Set<string>();
+  const appIds = new Set<string>();
+  for (const p of plan.projects ?? []) {
+    if (p.appId) appIds.add(p.appId);
+    for (const w of p.workstreams ?? [])
+      for (const id of w.sourceTaskIds ?? []) {
+        inPlan.add(id);
+        const a = tasks.find((t) => t.id === id)?.appId;
+        if (a) appIds.add(a);
+      }
+  }
+  return tasks
+    .filter(
+      (t) =>
+        !!t.appId &&
+        appIds.has(t.appId) &&
+        !inPlan.has(t.id) &&
+        t.status !== doneStatus &&
+        !!t.endDate &&
+        plan.weekStart <= t.endDate &&
+        t.endDate <= plan.weekEnd,
+    )
+    .sort((a, b) => (a.endDate ?? '').localeCompare(b.endDate ?? ''));
+}
+
 /** Ngày mốc của 1 nhánh (ISO, '' = không có) để xếp nhánh gần nhất lên trên:
  *  mốc release có dòng timeline đã chọn thứ → ngày của thứ đó trong tuần plan;
  *  nhánh có mốc build bản đầu tiên → Ngày kết thúc (wsFirstBuild);

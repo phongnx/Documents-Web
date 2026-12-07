@@ -24,7 +24,7 @@ import {
   msVersion,
   releasedInWeek,
   sortPlanWorkstreamsByDate,
-  wsFirstBuild,
+  wsFirstBuildAll,
 } from '../../lib/planProgress';
 import ItemLines from './ItemLines';
 import {
@@ -373,7 +373,8 @@ export default function PlanPreviewPane({
   // thúc task nguồn; trong tuần plan ghi kèm thứ; đã qua mà nhánh chưa Testing → "quá hạn".
   const today = isoLocal(new Date());
   const firstBuildDay = (w: PlanWorkstream) => {
-    const fb = wsFirstBuild(w, tasks, releaseKeys);
+    // Kể cả nhánh release chưa Testing (khung xem trước hiện đủ, kể cả ngày ngoài tuần).
+    const fb = wsFirstBuildAll(w, tasks, releaseKeys);
     if (!fb) return null;
     if (!fb.date) return { warn: true, text: 'Chưa có ngày', title: 'Task nguồn chưa có Ngày kết thúc' };
     const inWeek = plan.weekStart <= fb.date && fb.date <= plan.weekEnd;
@@ -420,7 +421,7 @@ export default function PlanPreviewPane({
           const day = msDay(p, w);
           const msTxt = w.milestone?.text.trim() ?? '';
           const ms = w.milestone;
-          const fbDay = ms ? null : firstBuildDay(w);
+          const fbDay = ms && !msRel ? null : firstBuildDay(w);
           // Chip trên header nhánh (design 02/11): mốc release → badge teal đặc (đã Xong → chip
           // xanh lá "✓ Release"); mốc thường → badge theo màu loại mốc; không mốc → chip loại nhánh.
           const headChip = ms ? (
