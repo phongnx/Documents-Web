@@ -341,7 +341,11 @@ export default function KpiSharePage() {
         <KpiRulesPreviewDialog rules={rules} onClose={() => setRulesOpen(false)} />
       )}
       {relDetail && (
-        <KpiReleaseInfoDialog release={relDetail} onClose={() => setRelDetail(null)} />
+        <KpiReleaseInfoDialog
+          release={relDetail}
+          taskSnaps={sheet.tasks}
+          onClose={() => setRelDetail(null)}
+        />
       )}
     </div>
   );
