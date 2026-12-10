@@ -1065,7 +1065,7 @@ export default function KpiMemberLog({
       tone = 'is-warn';
       text = (
         <>
-          Cuối ngày cần báo cáo tổng tiến độ <b>{todayRs.missing.length} mốc</b>:{' '}
+          Cuối ngày cần báo cáo tổng tiến độ <b>{todayRs.missing.length} mục</b>:{' '}
           {todayRs.missing.map((m) => m.label).join(', ')}
         </>
       );

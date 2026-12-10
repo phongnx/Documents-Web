@@ -4,6 +4,8 @@
 // - chưa từng báo cáo mốc → task trên page Task (báo cáo chung cả mốc);
 // - nút "Lấy từ mô tả task" (dòng '- …' cấp 1 trong mô tả task, chỉ có với mốc sắp tới) và
 //   "+ Thêm đầu việc" (gõ tay).
+// Dòng log "Không thuộc mốc" / chưa chọn mốc gom thành nhóm "Không thuộc mốc" (relKey NO_REL_KEY),
+// cũng bắt buộc ≥ 1 đầu việc; đầu việc tạo sẵn theo dòng log không mốc trong ngày.
 // Mỗi đầu việc được tích: Giai đoạn · Tiến độ % (tổng của giai đoạn, luỹ kế) · Build · Bug mở ·
 // Ghi chú. Mốc có log trong ngày bắt buộc ≥ 1 đầu việc. Tiến độ để trống (gợi ý mờ = lần trước),
 // các ô khác điền sẵn từ lần trước. readOnly = chỉ xem (quá hạn sửa / sheet khoá / leader).
@@ -12,10 +14,12 @@ import { v4 as uuidv4 } from 'uuid';
 import {
   descItemsOfRel,
   durationMin,
+  NO_REL_KEY,
+  noRelItemsOfDay,
   prevRelItems,
   prevReportItem,
-  relKeyOf,
   relsNeedingReport,
+  reportRelKeyOf,
   tasksOfRel,
   type DayReportState,
   type KpiDayReport,
@@ -108,7 +112,7 @@ const newKey = () => `x${uuidv4().replace(/-/g, '').slice(0, 20)}`;
 function dominantPhase(entries: KpiEntry[], relKey: string): string {
   const min = new Map<string, number>();
   for (const e of entries) {
-    if (relKeyOf(e.rel) !== relKey || !e.category) continue;
+    if (reportRelKeyOf(e.rel) !== relKey || !e.category) continue;
     min.set(e.category, (min.get(e.category) ?? 0) + (durationMin(e) ?? 0));
   }
   return [...min.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
@@ -151,7 +155,31 @@ function buildGroups(p: Props): Group[] {
     };
 
     let rows: Row[];
-    if (listed.length) rows = listed.map(([k, it]) => rowOf(k, it, it.title));
+    if (r.key === NO_REL_KEY && !p.readOnly && !saved.length) {
+      // "Không thuộc mốc": không có task trên page Task. Đầu việc = dòng log không mốc trong ngày
+      // (tích sẵn) + danh sách mang sang (chỉ tích sẵn mục trùng tên với log hôm nay).
+      const today = r.needed ? noRelItemsOfDay(p.dayEntries) : [];
+      const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+      rows = carry.map(([k, it]) => ({
+        ...rowOf(k, it, it.title),
+        checked: today.some((t) => same(t, it.title)),
+      }));
+      for (const t of today)
+        if (!rows.some((x) => same(x.title, t)))
+          rows.push({
+            key: newKey(),
+            title: t,
+            checked: true,
+            phase: dominantPhase(p.dayEntries, r.key),
+            pct: '',
+            build: '',
+            bugsOpen: '',
+            note: '',
+            kind: 'item',
+            gone: false,
+            listed: true,
+          });
+    } else if (listed.length) rows = listed.map(([k, it]) => rowOf(k, it, it.title));
     else {
       // Chưa từng báo cáo mốc: báo cáo chung theo task trên page Task (mốc 1 task → tích sẵn).
       rows = snap.map((t) => rowOf(t.id, undefined, t.title, t.id));
@@ -284,7 +312,7 @@ export default function KpiDayReportDialog(props: Props) {
     >
       {readOnlyNote && <p className="kdr-note">{readOnlyNote}</p>}
       {groups.length === 0 && (
-        <p className="kdr-note">Ngày này không có dòng log thuộc mốc nào — không cần báo cáo.</p>
+        <p className="kdr-note">Ngày này không có dòng log — không cần báo cáo.</p>
       )}
       {groups.map((g, gi) => {
         const desc = readOnly ? [] : descOf(g);
@@ -298,7 +326,11 @@ export default function KpiDayReportDialog(props: Props) {
             {readOnly
               ? !g.rows.some((r) => r.checked) && <p className="kdr-empty is-warn">Chưa báo cáo mốc này.</p>
               : g.rows.length === 0 && (
-                  <p className="kdr-empty">Mốc chưa có task trên page Task — thêm đầu việc bên dưới.</p>
+                  <p className="kdr-empty">
+                    {g.relKey === NO_REL_KEY
+                      ? 'Việc không thuộc mốc release — thêm đầu việc bên dưới.'
+                      : 'Mốc chưa có task trên page Task — thêm đầu việc bên dưới.'}
+                  </p>
                 )}
             {g.rows.map((r) => {
               if (readOnly && !r.checked) return null;

@@ -317,13 +317,38 @@ export interface KpiRelNeed {
   label: string;
 }
 
-/** Các mốc cần báo cáo của 1 ngày = mốc của các dòng log trong ngày (bỏ "Không thuộc mốc"),
- *  theo thứ tự xuất hiện. */
+/** relKey của nhóm "Không thuộc mốc" trong báo cáo cuối ngày (gom cả dòng log cũ chưa chọn
+ *  mốc). Không trùng khuôn 'v:' / 't:' / 'l:' của mốc thật. */
+export const NO_REL_KEY = 'none';
+
+/** Khoá nhóm của dòng log trong báo cáo cuối ngày: mốc thật, không thì nhóm "Không thuộc mốc". */
+export const reportRelKeyOf = (rel?: KpiEntryRel): string => relKeyOf(rel) ?? NO_REL_KEY;
+
+/** Các mốc cần báo cáo của 1 ngày = mốc của các dòng log trong ngày, theo thứ tự xuất hiện;
+ *  dòng "Không thuộc mốc" / chưa chọn mốc gom thành 1 nhóm, xếp cuối. */
 export function relsNeedingReport(dayEntries: KpiEntry[]): KpiRelNeed[] {
   const out: KpiRelNeed[] = [];
+  let noRel = false;
   for (const e of dayEntries) {
     const key = relKeyOf(e.rel);
-    if (key && !out.some((x) => x.key === key)) out.push({ key, label: e.rel!.label });
+    if (!key) noRel = true;
+    else if (!out.some((x) => x.key === key)) out.push({ key, label: e.rel!.label });
+  }
+  if (noRel) out.push({ key: NO_REL_KEY, label: NO_MILESTONE });
+  return out;
+}
+
+/** Đầu việc gợi ý cho nhóm "Không thuộc mốc": mỗi dòng log không mốc trong ngày → 'Dự án –
+ *  dòng đầu mô tả task' (gộp dòng trùng, so không phân biệt hoa thường). */
+export function noRelItemsOfDay(dayEntries: KpiEntry[]): string[] {
+  const out: string[] = [];
+  for (const e of dayEntries) {
+    if (relKeyOf(e.rel)) continue;
+    const task = (e.task ?? '').split('\n')[0].trim();
+    const project = (e.project ?? '').trim();
+    let t = project && task ? `${project} – ${task}` : task || project;
+    if (t.length > 120) t = `${t.slice(0, 119).trimEnd()}…`;
+    if (t && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t);
   }
   return out;
 }
