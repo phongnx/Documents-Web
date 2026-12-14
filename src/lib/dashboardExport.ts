@@ -207,14 +207,40 @@ export function buildManagerPasteText(input: {
   releaseKeys: Set<string>;
 }): ManagerPaste | null {
   const { plan, tasks, apps, rows, releaseKeys } = input;
-  const out = mgrPlanWorkstreams({ plan, tasks, apps, rows }).map(({ pr, w, mgrName }) => {
-    const iso = wsMilestoneDate(plan, pr, w, tasks, apps, releaseKeys) || plan.weekEnd;
-    return [mgrName, mgrInfo(w), dmy(iso), mgrGoal(w, tasks, releaseKeys)];
-  });
+  const out = mgrPlanWorkstreams({ plan, tasks, apps, rows }).map((x) => mgrRowCells(plan, x, tasks, apps, releaseKeys));
   if (out.length === 0) return null;
   const others = out.filter((cells) => cells[0] === MANAGER_OTHERS).length;
   const text = [MGR_HEADER, ...out].map((cells) => cells.map(mgrCell).join('\t')).join('\n');
   return { text, count: out.length, others };
+}
+
+// 4 ô của 1 nhánh: Dự án · Thông tin tasks · Ngày dự kiến (dd/mm/yyyy) · Mục tiêu.
+function mgrRowCells(
+  plan: WeeklyPlan,
+  { pr, w, mgrName }: { pr: PlanProject; w: PlanWorkstream; mgrName: string },
+  tasks: TaskItem[],
+  apps: AppItem[],
+  releaseKeys: Set<string>,
+): string[] {
+  const iso = wsMilestoneDate(plan, pr, w, tasks, apps, releaseKeys) || plan.weekEnd;
+  return [mgrName, mgrInfo(w), dmy(iso), mgrGoal(w, tasks, releaseKeys)];
+}
+
+/** 1 nhánh → 1 dòng dán vào "Paste Excel / Sheets" của trang Manager (cùng định dạng bản copy
+ *  cả plan, KHÔNG có dòng tiêu đề). `w` là đúng object nhánh trong plan. Không tìm thấy → null. */
+export function buildManagerWsText(input: {
+  plan: WeeklyPlan;
+  w: PlanWorkstream;
+  tasks: TaskItem[];
+  apps: AppItem[];
+  rows: DashboardRow[];
+  releaseKeys: Set<string>;
+}): { text: string; others: boolean } | null {
+  const { plan, w, tasks, apps, rows, releaseKeys } = input;
+  const x = mgrPlanWorkstreams({ plan, tasks, apps, rows }).find((it) => it.w === w);
+  if (!x) return null;
+  const cells = mgrRowCells(plan, x, tasks, apps, releaseKeys);
+  return { text: cells.map(mgrCell).join('\t'), others: x.mgrName === MANAGER_OTHERS };
 }
 
 export interface MgrPlanWs {

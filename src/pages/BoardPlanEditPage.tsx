@@ -72,6 +72,7 @@ import { buildDetailedHtml, buildReleaseTestHtml } from '../lib/planExport';
 import { taskLines } from '../lib/planAutofill';
 import { normName, suggestAppId } from '../lib/pmText';
 import { dateOfWeekday, isoLocal, isoWeek, mondayOf, weekdayVN } from '../lib/pmDates';
+import { buildManagerWsText, resolveDashboardRows } from '../lib/dashboardExport';
 import { formatDateVi, formatDayMonth, roman } from '../lib/reportFormat';
 import {
   matchTimelineRow,
@@ -1032,6 +1033,29 @@ function PlanEditor({ id }: { id: string }) {
     }),
   );
 
+  // Copy 1 nhánh (nút ở khung xem trước) cho trang Manager — theo bản đang sửa, không tự lưu.
+  const onCopyWs = async (w: PlanWorkstream) => {
+    const name = w.title.trim() || 'nhánh';
+    const res = buildManagerWsText({
+      plan: full,
+      w,
+      tasks,
+      apps,
+      rows: resolveDashboardRows(meta.dashboardRows, apps),
+      releaseKeys,
+    });
+    if (!res) return;
+    const otherWeek = !!full.weekStart && mondayOf(full.weekStart) !== mondayOf(isoLocal(new Date()));
+    const notes = [otherWeek ? 'plan không phải tuần này' : '', res.others ? 'dự án vào Others' : ''].filter(Boolean);
+    const tail = notes.length ? ` · Lưu ý: ${notes.join(', ')}` : '';
+    try {
+      await navigator.clipboard.writeText(res.text);
+      notify({ text: `Đã copy task ${name} cho trang Manager${tail}` });
+    } catch {
+      notify({ kind: 'error', text: `Trình duyệt chặn copy task ${name}` });
+    }
+  };
+
   // ----- Khung xem trước -----
   const preview = (
     <section className={`rpt-pv${wide ? ' is-side' : ''}`}>
@@ -1060,6 +1084,7 @@ function PlanEditor({ id }: { id: string }) {
           releaseKeys={releaseKeys}
           highlight={wide && hi >= 0 ? hi : undefined}
           onOpenOverview={() => go('/board')}
+          onCopyWs={(w) => void onCopyWs(w)}
         />
       </div>
     </section>

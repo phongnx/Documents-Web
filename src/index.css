@@ -5355,6 +5355,8 @@ a.pl-src:hover { color: var(--primary); text-decoration: underline; }
 }
 .plpv-tid.is-empty { border-style: dashed; color: var(--muted); font-weight: 500; }
 .plpv-tid:hover { background: var(--hover-bg); }
+/* Nút Copy 1 nhánh cho trang Manager: 32px, margin âm để không làm header nhánh cao thêm. */
+.kml-iconbtn.plpv-copy { flex: none; width: 32px; height: 32px; margin: -5px 0; }
 .mti-sel.is-empty, .mrp-f select.is-empty { color: var(--muted); }
 .mti-note {
   display: flex; gap: 8px; align-items: flex-start; margin: 8px 0 0; padding: 8px 10px;

@@ -34,13 +34,13 @@ import {
   IcTrash,
   IcWarn,
 } from '../components/board/ksumIcons';
-import { isReleaseWs, newPlanTemplate, type WeeklyPlan } from '../pmTypes';
+import { isReleaseWs, newPlanTemplate, type PlanWorkstream, type WeeklyPlan } from '../pmTypes';
 import { fold, formatDateVi, formatDayMonth, parseReportQuery, type ReportQuery } from '../lib/reportFormat';
 import { addDays, currentWeek, isoLocal, isoWeek, mondayOf, weekdayVN } from '../lib/pmDates';
 import { buildAutoPlan } from '../lib/planAutofill';
 import { buildReleaseDoneText, releasedInWeek } from '../lib/planProgress';
 import { downloadTextFile } from '../lib/downloadHelpers';
-import { buildManagerPasteText, resolveDashboardRows } from '../lib/dashboardExport';
+import { buildManagerPasteText, buildManagerWsText, resolveDashboardRows } from '../lib/dashboardExport';
 
 // Số chip "Nhảy tới tháng" và số tuần gần nhất hiện trên rail.
 const MONTH_CHIPS = 6;
@@ -423,6 +423,30 @@ export default function BoardPlanListPage() {
       notify({ text: `Trình duyệt chặn copy, đã tải file ${fileName}${tail}` });
     }
   };
+  // Copy 1 nhánh (nút ở khung xem trước) → 1 dòng dán vào Paste Excel / Sheets của trang Manager.
+  const onCopyWs = async (p: WeeklyPlan, w: PlanWorkstream) => {
+    const name = w.title.trim() || 'nhánh';
+    const res = buildManagerWsText({
+      plan: p,
+      w,
+      tasks,
+      apps,
+      rows: resolveDashboardRows(meta.dashboardRows, apps),
+      releaseKeys,
+    });
+    if (!res) return;
+    const notes = [
+      weekOf(p) !== thisMon ? `plan tuần ${weekRange(p)}, không phải tuần này` : '',
+      res.others ? 'dự án vào Others' : '',
+    ].filter(Boolean);
+    const tail = notes.length ? ` · Lưu ý: ${notes.join(', ')}` : '';
+    try {
+      await navigator.clipboard.writeText(res.text);
+      notify({ text: `Đã copy task ${name} cho trang Manager${tail}` });
+    } catch {
+      notify({ kind: 'error', text: `Trình duyệt chặn copy task ${name}` });
+    }
+  };
   const doDelete = async (p: WeeklyPlan) => {
     setDelTarget(null);
     // Xoá plan đang xem → chuyển sang plan kế bên (cũ hơn, hết thì mới hơn).
@@ -772,6 +796,7 @@ export default function BoardPlanListPage() {
               clamp
               onOpenOverview={() => navigate('/board')}
               onTaskId={(pi, wi) => setTaskIdPlan(selected, { pi, wi })}
+              onCopyWs={(w) => void onCopyWs(selected, w)}
             />
           </div>
         </>

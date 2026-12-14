@@ -32,6 +32,7 @@ import {
   IcCheck,
   IcChevronDown,
   IcChevronUp,
+  IcCopy,
   IcExternal,
   IcFlag,
   IcLink,
@@ -289,6 +290,9 @@ interface Props {
   /** Có → mỗi nhánh hiện chip TaskID trang Manager (bấm = mở dialog ghép tại nhánh đó).
    *  pi / wi là chỉ số GỐC trong plan (khung này sắp lại nhánh theo ngày chỉ để hiển thị). */
   onTaskId?: (pi: number, wi: number) => void;
+  /** Có → mỗi nhánh (có tên hoặc đầu việc) hiện nút Copy 1 dòng cho trang Manager. `w` là
+   *  đúng object nhánh trong `plan`. */
+  onCopyWs?: (w: PlanWorkstream) => void;
 }
 
 // Thân thẻ dự án: khi `clamp`, cao tối đa ~8 dòng (CSS), đo tràn thật bằng ResizeObserver
@@ -339,6 +343,7 @@ export default function PlanPreviewPane({
   clamp,
   onOpenOverview,
   onTaskId,
+  onCopyWs,
 }: Props) {
   // Nhánh trong mỗi dự án: mốc gần nhất lên trên (chỉ hiển thị, không đổi dữ liệu).
   const projects = sortPlanWorkstreamsByDate(plan, tasks, apps, releaseKeys).projects.map((p, i) => ({ p, i }));
@@ -475,6 +480,17 @@ export default function PlanPreviewPane({
                       </button>
                     );
                   })()}
+                {onCopyWs && (w.title.trim() || (w.items ?? []).some((it) => it.trim())) && (
+                  <button
+                    type="button"
+                    className="kml-iconbtn plpv-copy"
+                    aria-label={`Copy ${w.title.trim() || 'nhánh'} cho trang Manager`}
+                    title="Copy task này cho trang Manager (dán vào Paste Excel / Sheets)"
+                    onClick={() => onCopyWs(w)}
+                  >
+                    <IcCopy size={16} />
+                  </button>
+                )}
                 {rel && st === 'done' ? (
                   <span className="pl-st is-done is-rel">
                     <IcRocket size={14} />
