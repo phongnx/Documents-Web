@@ -15,6 +15,7 @@ import KpiSummaryTable, {
 } from '../components/board/KpiSummaryTable';
 import KpiSummaryAddMemberDialog from '../components/board/KpiSummaryAddMemberDialog';
 import KsumConfirmDialog from '../components/board/KsumConfirmDialog';
+import KsumImportDialog, { type KsumImportMode } from '../components/board/KsumImportDialog';
 import KsumMergeDialog from '../components/board/KsumMergeDialog';
 import KsumOverview from '../components/board/KsumOverview';
 import {
@@ -34,6 +35,7 @@ import { useUnsavedGuard } from '../hooks/useUnsavedGuard';
 import { db } from '../lib/firebase';
 import {
   fmtDateTime,
+  isBlankSummaryRow,
   normalizeSummaryRead,
   optimizePreviewByMember,
   optimizeSummaryRows,
@@ -79,17 +81,21 @@ export default function BoardKpiSummaryPage() {
   const [rawSel, setRawSel] = useState<{ memberId: string; rowIds: string[] } | null>(null);
   const [merging, setMerging] = useState(false);
   const [ackOverwrite, setAckOverwrite] = useState(false);
+  // memberId khối đang mở dialog import từ Excel / Sheets.
+  const [importing, setImporting] = useState<string | null>(null);
 
   // Khối có thuộc 1 KPI member còn tồn tại không — khối nhập tay (VD dữ liệu chuyển từ
   // Excel) hoặc member đã bị xóa thì không có log để tổng hợp.
   const isKpiMember = (m: KpiSummaryMember) => members.some((x) => x.id === m.memberId);
+  // App đang gán cho 1 KPI member (khối nhập tay / member đã xóa → rỗng).
+  const assignedApps = (memberId: string): string[] =>
+    (members.find((x) => x.id === memberId)?.projectIds ?? [])
+      .map((id) => apps.find((a) => a.id === id)?.name)
+      .filter((n): n is string => !!n);
   // Gợi ý ô App của 1 khối: app member đang được gán; member chưa gán / khối nhập tay /
   // member đã xóa → mọi app.
   const appsOf = (memberId: string): string[] => {
-    const ids = members.find((x) => x.id === memberId)?.projectIds ?? [];
-    const assigned = ids
-      .map((id) => apps.find((a) => a.id === id)?.name)
-      .filter((n): n is string => !!n);
+    const assigned = assignedApps(memberId);
     return assigned.length > 0 ? assigned : apps.map((a) => a.name);
   };
 
@@ -394,6 +400,30 @@ export default function BoardKpiSummaryPage() {
     say(`Đã thêm khối "${name}" — điền các dòng rồi bấm Lưu để chốt.`);
   };
 
+  // Import từ Excel / Sheets: dòng trống tạo sẵn của khối luôn bị bỏ; 'replace' bỏ cả dòng
+  // đang có. Tìm khối theo memberId (không theo vị trí). KPI tháng tự theo Σ ± qua withRows.
+  const onImportRows = (memberId: string, rows: KpiSummaryRow[], mode: KsumImportMode) => {
+    setImporting(null);
+    const m = summary?.members.find((x) => x.memberId === memberId);
+    if (!m) return;
+    setSummary((s) =>
+      s
+        ? {
+            ...s,
+            members: s.members.map((x) => {
+              if (x.memberId !== memberId) return x;
+              const base = mode === 'replace' ? [] : (x.rows ?? []).filter((r) => !isBlankSummaryRow(r));
+              return withRows(x, [...base, ...rows].map((r, i) => ({ ...r, order: i })));
+            }),
+          }
+        : s,
+    );
+    setDirty(true);
+    say(
+      `Đã nhập ${rows.length} dòng vào "${m.name}"${mode === 'replace' ? ' (thay dòng cũ)' : ''} — kiểm tra rồi bấm Lưu để chốt.`,
+    );
+  };
+
   const shareUrl = id ? `${window.location.origin}/share/kpisum/${id}` : '';
   const onShare = async () => {
     if (!id) return;
@@ -562,6 +592,7 @@ export default function BoardKpiSummaryPage() {
                     onRebuildMember={onRebuildMember}
                     canRebuildMember={isKpiMember}
                     onOptimizeMember={onOptimizeMember}
+                    onImportMember={(mi) => setImporting(summary.members[mi].memberId)}
                     onDeleteMember={onDeleteMember}
                     busyMemberId={busyMember}
                     selection={selection}
@@ -795,6 +826,24 @@ export default function BoardKpiSummaryPage() {
               defaultMonth={monthKey}
               onSave={onSaveMerged}
               onCancel={() => setMerging(false)}
+            />
+          );
+        })()}
+
+        {importing && summary && (() => {
+          const m = summary.members.find((x) => x.memberId === importing);
+          if (!m) return null;
+          return (
+            <KsumImportDialog
+              memberName={m.name}
+              monthKey={monthKey}
+              categories={meta.kpiRules.map((g) => g.label)}
+              preferredApps={assignedApps(m.memberId)}
+              allApps={apps.map((a) => a.name)}
+              existingRows={m.rows ?? []}
+              fromLog={isKpiMember(m)}
+              onImport={(rows, mode) => onImportRows(m.memberId, rows, mode)}
+              onCancel={() => setImporting(null)}
             />
           );
         })()}

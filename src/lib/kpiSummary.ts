@@ -7,6 +7,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { db } from './firebase';
 import { totalWorkDays } from '../estTypes';
 import { normName } from './pmText';
+import { fold } from './reportFormat';
 import {
   durationMin,
   fmtDelta,
@@ -1076,4 +1077,256 @@ export function fmtDateTime(iso?: string): string {
   if (Number.isNaN(d.getTime())) return '';
   const p = (n: number) => String(n).padStart(2, '0');
   return `${p(d.getHours())}:${p(d.getMinutes())} · ${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+
+// ---------- Import dòng dán từ Excel / Google Sheets vào 1 khối ----------
+
+/**
+ * Tách nội dung dán dạng TSV (copy vùng ô từ Excel/Sheets) thành bảng ô. Ô chứa xuống dòng /
+ * tab / ngoặc kép được bọc "…" (bên trong "" = 1 dấu "). Ngoặc mở đầu ô mà không đóng đúng
+ * trước tab / xuống dòng thì đọc như chữ thường.
+ */
+export function splitTsv(input: string): string[][] {
+  const s = (input ?? '').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let atStart = true;
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (atStart && ch === '"') {
+      let j = i + 1;
+      let val = '';
+      let closed = false;
+      while (j < s.length) {
+        if (s[j] === '"') {
+          if (s[j + 1] === '"') {
+            val += '"';
+            j += 2;
+            continue;
+          }
+          closed = true;
+          j++;
+          break;
+        }
+        val += s[j];
+        j++;
+      }
+      if (closed && (j >= s.length || s[j] === '\t' || s[j] === '\n')) {
+        cell = val;
+        i = j;
+        atStart = false;
+        continue;
+      }
+    }
+    if (ch === '\t') {
+      row.push(cell);
+      cell = '';
+      atStart = true;
+    } else if (ch === '\n') {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+      atStart = true;
+    } else {
+      cell += ch;
+      atStart = false;
+    }
+    i++;
+  }
+  if (cell !== '' || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
+/** 'dd/mm/yyyy' (cả 'd/m/yyyy', dấu '.' '-') hoặc 'yyyy-mm-dd' → ISO; sai / ngày không có thật → undefined. */
+export function parseDateVi(raw: string): string | undefined {
+  const t = (raw ?? '').trim();
+  let y: number, m: number, d: number;
+  let mt = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+  if (mt) {
+    [d, m, y] = [Number(mt[1]), Number(mt[2]), Number(mt[3])];
+  } else if ((mt = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) {
+    [y, m, d] = [Number(mt[1]), Number(mt[2]), Number(mt[3])];
+  } else {
+    return undefined;
+  }
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return undefined;
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+type ImportField = 'category' | 'app' | 'tasks' | 'start' | 'end' | 'days' | 'progress' | 'kpi';
+
+/** Thứ tự cột khi dán KHÔNG kèm dòng tiêu đề (như sheet tổng kết: Category → KPI). */
+const IMPORT_POSITIONAL: ImportField[] = ['category', 'app', 'tasks', 'start', 'end', 'days', 'progress', 'kpi'];
+
+const headerKey = (s: string) => fold(s).replace(/[^a-z0-9]+/g, '');
+
+/** Tên cột tiêu đề → trường; cột không nhận ra (Tên, KPI tháng…) → null (bỏ qua). */
+function importFieldOf(cell: string): ImportField | null {
+  const k = headerKey(cell);
+  if (['category', 'giaidoan', 'phase'].includes(k)) return 'category';
+  if (['apps', 'app', 'duan', 'project', 'projects'].includes(k)) return 'app';
+  if (['tasks', 'task', 'congviec'].includes(k)) return 'tasks';
+  if (['start', 'batdau', 'tungay'].includes(k)) return 'start';
+  if (['end', 'ketthuc', 'denngay'].includes(k)) return 'end';
+  if (k.startsWith('thoigian') || ['days', 'songay', 'ngay'].includes(k)) return 'days';
+  if (k.startsWith('tiendo') || k === 'ketqua' || k === 'progress') return 'progress';
+  if (k === 'kpi') return 'kpi';
+  return null;
+}
+
+export interface KsumImportRow {
+  category: string;
+  /** Tên app đúng như trong sheet — đổi sang app của Bảng dự án qua bảng ghép trong dialog. */
+  appRaw: string;
+  tasks: string;
+  start?: string;
+  end?: string;
+  days?: number;
+  progress?: string;
+  kpi?: string;
+  /** Cảnh báo hiện ở xem trước (vẫn nhập). */
+  warns: string[];
+}
+
+export interface KsumImportParse {
+  rows: KsumImportRow[];
+  /** Có dòng tiêu đề (ghép cột theo tên) hay đọc theo thứ tự cột. */
+  hasHeader: boolean;
+}
+
+/**
+ * Đọc nội dung dán thành các dòng nhập. Có dòng tiêu đề (≥ 2 cột Category / Apps / Tasks /
+ * Start / End) → ghép theo tên cột; không có → theo thứ tự Category, Apps, Tasks, Start, End
+ * (thêm Thời gian, Tiến độ/Kết quả, KPI nếu có). Dòng toàn ô trống bị bỏ.
+ * - Giai đoạn khớp danh mục (không phân biệt hoa thường / dấu) → dùng đúng nhãn danh mục.
+ * - Ngày = cột Thời gian nếu có số, không thì số ngày T2–T6 trong Start → End.
+ */
+export function parseKsumImport(
+  input: string,
+  opts: { monthKey: string; categories: string[] },
+): KsumImportParse {
+  const table = splitTsv(input).filter((r) => r.some((c) => c.trim()));
+  if (table.length === 0) return { rows: [], hasHeader: false };
+
+  // Chỉ coi là bảng ô khi có ít nhất 1 dòng nhiều hơn 1 ô (văn bản thường không có tab).
+  if (!table.some((r) => r.length > 1)) return { rows: [], hasHeader: false };
+
+  const headerFields = table[0].map(importFieldOf);
+  const core = new Set(headerFields.filter((f) => f && ['category', 'app', 'tasks', 'start', 'end'].includes(f)));
+  const hasHeader = core.size >= 2;
+  const fields: (ImportField | null)[] = hasHeader ? headerFields : IMPORT_POSITIONAL;
+  const body = hasHeader ? table.slice(1) : table;
+  const catByKey = new Map(opts.categories.map((c) => [headerKey(c), c]));
+
+  const rows: KsumImportRow[] = [];
+  for (const cells of body) {
+    const v: Partial<Record<ImportField, string>> = {};
+    fields.forEach((f, i) => {
+      if (f && v[f] === undefined) v[f] = (cells[i] ?? '').trim();
+    });
+    if (!Object.values(v).some((x) => x)) continue;
+
+    const warns: string[] = [];
+    const catRaw = v.category ?? '';
+    const category = catByKey.get(headerKey(catRaw)) ?? catRaw;
+    if (catRaw && !catByKey.has(headerKey(catRaw))) warns.push('Giai đoạn không có trong danh mục');
+
+    const dateOf = (raw: string | undefined, label: string): string | undefined => {
+      if (!raw) {
+        warns.push(`Thiếu ${label}`);
+        return undefined;
+      }
+      const iso = parseDateVi(raw);
+      if (!iso) warns.push(`${label} sai định dạng (${raw})`);
+      return iso;
+    };
+    const start = dateOf(v.start, 'Start');
+    const end = dateOf(v.end, 'End');
+    if (start && end && end < start) warns.push('End trước Start');
+    if ((start && !start.startsWith(opts.monthKey)) || (end && !end.startsWith(opts.monthKey))) {
+      warns.push('Ngoài tháng của bảng');
+    }
+
+    const daysTyped = v.days ? Number(v.days.replace(',', '.')) : NaN;
+    const days = Number.isFinite(daysTyped) ? daysTyped : (totalWorkDays(start, end, 0) ?? undefined);
+
+    rows.push({
+      category,
+      appRaw: v.app ?? '',
+      tasks: v.tasks ?? '',
+      start,
+      end,
+      days,
+      progress: v.progress || undefined,
+      kpi: v.kpi || undefined,
+      warns,
+    });
+  }
+  return { rows, hasHeader };
+}
+
+/**
+ * Gợi ý app của Bảng dự án cho 1 tên app trong sheet: trùng tên, tên app chứa tên sheet
+ * ('Many AI' ⊂ 'Android ManyAI'), hoặc đủ mọi từ ('Diary Note' ↔ 'Note Diary'). Xét app gán
+ * cho member trước, rồi mọi app; chỉ trả khi khớp ĐÚNG 1 app, còn lại '' (để người dùng chọn).
+ */
+export function suggestImportApp(raw: string, preferred: string[], all: string[]): string {
+  const key = headerKey(raw);
+  if (!key) return '';
+  const words = fold(raw).split(/[^a-z0-9]+/).filter(Boolean);
+  const match = (name: string) => {
+    const k = headerKey(name);
+    if (k.includes(key)) return true;
+    const nw = fold(name).split(/[^a-z0-9]+/).filter(Boolean);
+    return words.length > 1 && words.every((w) => nw.includes(w));
+  };
+  for (const pool of [preferred, all]) {
+    const exact = pool.filter((n) => headerKey(n) === key);
+    if (exact.length === 1) return exact[0];
+    const hits = [...new Set(pool.filter(match))];
+    if (hits.length === 1) return hits[0];
+  }
+  return '';
+}
+
+/** Dòng chưa có nội dung gì (dòng trống tạo sẵn của khối nhập tay) — bị thay khi import. */
+export function isBlankSummaryRow(r: KpiSummaryRow): boolean {
+  return (
+    ![r.category, r.app, r.milestone, r.tasks, r.start, r.end, r.progress, r.kpi, r.kpiNote].some(
+      (x) => (x ?? '').trim(),
+    ) && typeof r.days !== 'number'
+  );
+}
+
+/** Dòng nhập → dòng của khối (app đã ghép qua appMap: tên sheet → tên app; rỗng = giữ nguyên). */
+export function importRowsToSummary(
+  rows: KsumImportRow[],
+  appMap: Map<string, string>,
+): KpiSummaryRow[] {
+  return rows.map((r, i) => {
+    const out: KpiSummaryRow = { id: uuidv4(), order: i };
+    const app = appMap.get(r.appRaw) || r.appRaw;
+    if (r.category) out.category = r.category;
+    if (app) out.app = app;
+    if (r.tasks) out.tasks = r.tasks;
+    if (r.start) out.start = r.start;
+    if (r.end) out.end = r.end;
+    if (typeof r.days === 'number') out.days = r.days;
+    if (r.progress) out.progress = r.progress;
+    if (r.kpi) out.kpi = r.kpi;
+    return out;
+  });
+}
+
+/** Khóa so trùng dòng nhập với dòng đang có (App + Tasks + Start + End, bỏ hoa thường / khoảng trắng). */
+export function importDupKey(r: Pick<KpiSummaryRow, 'app' | 'tasks' | 'start' | 'end'>): string {
+  const n = (s?: string) => fold(s ?? '').replace(/\s+/g, ' ').trim();
+  return [n(r.app), n(r.tasks), r.start ?? '', r.end ?? ''].join('|');
 }

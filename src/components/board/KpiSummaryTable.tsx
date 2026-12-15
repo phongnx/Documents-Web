@@ -26,6 +26,7 @@ import { totalWorkDays } from '../../estTypes';
 import {
   IcChevronDown,
   IcChevronRight,
+  IcDownload,
   IcFlag,
   IcMerge,
   IcPlus,
@@ -233,6 +234,8 @@ interface Props {
   canRebuildMember?: (m: KpiSummaryMember) => boolean;
   /** 🧹 Tối ưu riêng khối này (trang leader). */
   onOptimizeMember?: (mi: number) => void;
+  /** Mở dialog import dòng dán từ Excel / Sheets vào khối này (trang leader). */
+  onImportMember?: (mi: number) => void;
   /** 🗑️ Bỏ member khỏi bảng — trang tự hỏi xác nhận (trang leader). */
   onDeleteMember?: (mi: number) => void;
   /** memberId khối đang đọc log (khóa thao tác của khối đó). */
@@ -256,6 +259,7 @@ export default function KpiSummaryTable({
   onRebuildMember,
   canRebuildMember,
   onOptimizeMember,
+  onImportMember,
   onDeleteMember,
   busyMemberId,
   selection,
@@ -603,6 +607,18 @@ export default function KpiSummaryTable({
                         onClick={() => onOptimizeMember(mi)}
                       >
                         <IcMerge />
+                      </button>
+                    )}
+                    {onImportMember && (
+                      <button
+                        type="button"
+                        className="k-iconbtn"
+                        disabled={busy}
+                        aria-label={`Import từ Excel / Sheets vào khối ${m.name}`}
+                        title="Import dòng copy từ Excel / Sheets vào khối này"
+                        onClick={() => onImportMember(mi)}
+                      >
+                        <IcDownload />
                       </button>
                     )}
                     {onDeleteMember && (
