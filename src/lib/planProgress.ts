@@ -169,11 +169,28 @@ function matchReportProject(pr: PlanProject, report: DailyReport): ReportProject
   return i >= 0 ? rps[i] : null;
 }
 
-// Dòng '#' thuộc nhánh nào: tiêu đề section và tiêu đề nhánh chứa nhau (đã norm).
-function sectionMatchesWs(sectionText: string, w: PlanWorkstream): boolean {
-  const wsKey = norm(w.title);
+// Dòng '#' thuộc nhánh nào (đã norm) — mỗi dòng chỉ thuộc TỐI ĐA 1 nhánh, chọn nhánh khớp nhất:
+// 1. trùng hẳn tên nhánh;
+// 2. dòng '#' chứa tên nhánh → nhánh tên DÀI nhất (cụ thể nhất);
+// 3. tên nhánh chứa dòng '#' (gõ tắt) → nhánh tên NGẮN nhất (gần nhất);
+// bằng nhau → nhánh đứng trước. Dòng '#' trống → -1.
+// (Trước đây lấy nhánh khớp "chứa nhau" đầu tiên: plan có "A/B test" và "A/B test Ad" thì dòng
+// "# A/B test Ad" bị gán cho "A/B test" → Copy cho trang Manager lấy nhầm TaskID.)
+function sectionWsIndex(sectionText: string, wss: PlanWorkstream[]): number {
   const sk = norm(sectionText);
-  return wsKey.length > 0 && (sk.includes(wsKey) || wsKey.includes(sk));
+  if (!sk) return -1;
+  const keys = wss.map((w) => norm(w.title));
+  const exact = keys.findIndex((k) => k === sk);
+  if (exact >= 0) return exact;
+  let best = -1;
+  keys.forEach((k, i) => {
+    if (k && sk.includes(k) && (best < 0 || k.length > keys[best].length)) best = i;
+  });
+  if (best >= 0) return best;
+  keys.forEach((k, i) => {
+    if (k && k.includes(sk) && (best < 0 || k.length < keys[best].length)) best = i;
+  });
+  return best;
 }
 
 // Suy {state, pct} cho 1 nhánh từ 1 report-project; null nếu report không nhắc tới nhánh.
@@ -181,24 +198,27 @@ function sectionMatchesWs(sectionText: string, w: PlanWorkstream): boolean {
 // (khớp milestone/chứa từ khóa release) có done-token/100% và KHÔNG pending ngay trên dòng.
 // Done trên dòng mốc THẮNG forceTest/pending ở các dòng khác (VD "- Fix bugs phát sinh"
 // đi kèm "-> Build release v1.0 (DONE)" phải ra done, không phải testing).
+// `wss` = mọi nhánh của dự án (chứa `w`) — để mỗi dòng '#' chỉ tính cho nhánh khớp nhất.
 function inferWorkstream(
   w: PlanWorkstream,
-  singleWs: boolean,
+  wss: PlanWorkstream[],
   rp: ReportProject,
 ): { state: WorkstreamState; pct?: number } | null {
-  const inf = inferFromLines(w, singleWs, parseBody(rp.body));
+  const inf = inferFromLines(w, wss, parseBody(rp.body));
   // % ở form Tiến độ THẮNG % ghi trong text; trạng thái vẫn chỉ suy từ text (100% ở form không
   // tự thành Xong — Xong theo dòng mốc như cũ).
-  const fp = formPctOf(w, singleWs, rp);
+  const fp = formPctOf(w, wss, rp);
   return inf && { state: inf.state, pct: fp ?? inf.pct };
 }
 
 // % form Tiến độ của nhánh trong 1 dự án báo cáo: plan 1 nhánh → mục cả dự án (''); nhiều nhánh
-// → mục của dòng '#' khớp nhánh (cùng luật sectionMatchesWs), nhiều mục khớp lấy max.
-function formPctOf(w: PlanWorkstream, singleWs: boolean, rp: ReportProject): number | undefined {
+// → mục của dòng '#' khớp nhánh (cùng luật sectionWsIndex), nhiều mục khớp lấy max.
+function formPctOf(w: PlanWorkstream, wss: PlanWorkstream[], rp: ReportProject): number | undefined {
   const items = (rp.progress ?? []).filter((it) => typeof it.pct === 'number');
-  if (singleWs) return items.find((it) => progressKey(it.sec) === '')?.pct;
-  const hit = items.filter((it) => progressKey(it.sec) !== '' && sectionMatchesWs(it.sec, w));
+  if (wss.length === 1) return items.find((it) => progressKey(it.sec) === '')?.pct;
+  const hit = items.filter(
+    (it) => progressKey(it.sec) !== '' && wss[sectionWsIndex(it.sec, wss)] === w,
+  );
   return hit.length ? Math.max(...hit.map((it) => it.pct!)) : undefined;
 }
 
@@ -206,9 +226,10 @@ function formPctOf(w: PlanWorkstream, singleWs: boolean, rp: ReportProject): num
 // dòng '->' dùng làm mốc (chỉ nhánh có milestone) để editor gạch chân.
 function inferFromLines(
   w: PlanWorkstream,
-  singleWs: boolean,
+  wss: PlanWorkstream[],
   lines: ReportLine[],
 ): { state: WorkstreamState; pct?: number; goalIdx: number[] } | null {
+  const singleWs = wss.length === 1;
   const allArrows = lines.filter((l) => l.kind === 'arrow');
   const contentLines = lines.filter((l) => l.kind !== 'section');
 
@@ -221,7 +242,7 @@ function inferFromLines(
     const chunk: ReportLine[] = [];
     for (const ln of lines) {
       if (ln.kind === 'section') {
-        active = sectionMatchesWs(ln.text, w);
+        active = wss[sectionWsIndex(ln.text, wss)] === w;
         continue;
       }
       if (active) chunk.push(ln);
@@ -309,7 +330,7 @@ export function suggestFromReports(
       for (const r of sorted) {
         const rp = matchReportProject(pr, r);
         if (!rp) continue;
-        const inf = inferWorkstream(w, wss.length === 1, rp);
+        const inf = inferWorkstream(w, wss, rp);
         if (!inf) continue;
         if (!best || STATE_RANK[inf.state] > STATE_RANK[best.state]) {
           best = { ...inf, date: r.date };
@@ -383,7 +404,7 @@ export function reportSyncPreview(
     const wss = pr.workstreams ?? [];
     const single = wss.length === 1;
     const lines = parseBody(projects[i].body);
-    const infs = wss.map((w) => inferFromLines(w, single, lines));
+    const infs = wss.map((w) => inferFromLines(w, wss, lines));
     const chipAt = (wi: number): SyncChip | null => {
       const inf = infs[wi];
       return inf && { state: inf.state, planState: wss[wi].state ?? 'todo', wsTitle: wss[wi].title };
@@ -393,7 +414,7 @@ export function reportSyncPreview(
     if (wss.length > 1) {
       for (const ln of lines) {
         if (ln.kind !== 'section') continue;
-        const wi = wss.findIndex((w) => sectionMatchesWs(ln.text, w));
+        const wi = sectionWsIndex(ln.text, wss);
         const chip = wi < 0 ? 'none' : chipAt(wi);
         if (chip) sections.set(ln.idx, chip);
       }
@@ -464,7 +485,7 @@ export function reportChunksForPlan(
         ...(single ? { pi, wi: 0 } : { pi }),
         section: '',
         text: whole,
-        pct: single ? inferFromLines(wss[0], true, parseBody(whole))?.pct : maxPct(whole),
+        pct: single ? inferFromLines(wss[0], wss, parseBody(whole))?.pct : maxPct(whole),
       });
       return;
     }
@@ -477,14 +498,14 @@ export function reportChunksForPlan(
     for (const part of parts) {
       const text = trimBlock(part.lines);
       if (!text) continue;
-      const wi = part.head ? wss.findIndex((w) => sectionMatchesWs(part.head, w)) : -1;
+      const wi = part.head ? sectionWsIndex(part.head, wss) : -1;
       found.push({
         ri,
         pi,
         ...(wi >= 0 ? { wi } : {}),
         section: part.head,
         text,
-        pct: wi >= 0 ? inferFromLines(wss[wi], false, parseBody(text))?.pct : maxPct(text),
+        pct: wi >= 0 ? inferFromLines(wss[wi], wss, parseBody(text))?.pct : maxPct(text),
       });
     }
   });
@@ -942,7 +963,7 @@ export function releasedInWeek(
       for (const r of weekReports) {
         const rp = matchReportProject(pr, r);
         if (!rp) continue;
-        if (inferWorkstream(w, wss.length === 1, rp)?.state === 'done') {
+        if (inferWorkstream(w, wss, rp)?.state === 'done') {
           doneDate = r.date;
           break;
         }
