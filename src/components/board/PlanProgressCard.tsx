@@ -1,261 +1,359 @@
-import { Link } from 'react-router-dom';
+// Khối "Tiến độ tuần" (cột trái trang Tổng quan, redesign 18/12/2026): tóm tắt Mục tiêu tuần +
+// Nhánh chưa Xong, chip lọc (Chưa Xong / Mục tiêu / Tất cả — nhớ lựa chọn trong localStorage),
+// danh sách nhánh 1 hàng / nhánh với nút mở menu đổi trạng thái (ghi ngay, như dropdown cũ).
+// Màu + icon trạng thái dùng chung với Plan tuần (ST_CLS / ST_ICON, tag pl-st).
+import { useEffect, useMemo, useState } from 'react';
 import { usePm, useReleaseKeys } from '../../context/PmContext';
 import {
   catMeta,
+  isGoalWs,
   isReleaseWs,
   WORKSTREAM_STATE_META,
   WORKSTREAM_STATES,
   workstreamPct,
+  type PlanProject,
+  type PlanWorkstream,
+  type WeeklyPlan,
   type WorkstreamState,
 } from '../../pmTypes';
-import { formatDay } from '../../lib/formatDate';
-import { formatDateVi } from '../../lib/reportFormat';
-import {
-  pickCurrentPlan,
-  planProgress,
-  reportsInWeek,
-  suggestFromReports,
-} from '../../lib/planProgress';
-import { isoLocal } from '../../lib/pmDates';
+import { planProgress } from '../../lib/planProgress';
+import { ST_CLS, ST_ICON } from './PlanPreviewPane';
+import { IcCheck, IcChevronDown, IcFlag, IcInfo, IcRocket, IcSort, IcStDone, IcWarn } from './ksumIcons';
 
-// Số ngày còn lại tính từ hôm nay tới hết weekEnd (bao gồm hôm nay).
-function daysLeft(today: string, weekEnd: string): number {
-  if (today > weekEnd) return 0;
-  const a = new Date(today + 'T00:00:00');
-  const b = new Date(weekEnd + 'T00:00:00');
-  return Math.round((b.getTime() - a.getTime()) / 86400000) + 1;
+type Filter = 'open' | 'goal' | 'all';
+const FILTER_KEY = 'board.overview.filter';
+
+// Bộ lọc đã lưu; giá trị lạ / không đọc được localStorage → "Chưa Xong".
+function readFilter(): Filter {
+  try {
+    const v = localStorage.getItem(FILTER_KEY);
+    return v === 'goal' || v === 'all' || v === 'open' ? v : 'open';
+  } catch {
+    return 'open';
+  }
 }
 
-// Dropdown chọn trạng thái 1 nhánh.
-function StateSelect({
-  value,
-  onChange,
-}: {
-  value: WorkstreamState;
-  onChange: (s: WorkstreamState) => void;
-}) {
+/** Class màu thanh tiến độ theo mức: <50% vàng · 50–99% xanh dương · 100% xanh lá. */
+export function levelCls(pct: number): string {
+  return pct >= 100 ? ' is-full' : pct < 50 ? ' is-lo' : '';
+}
+
+/** Thanh tiến độ 6px + số % bên phải. */
+export function OvBar({ pct, label }: { pct: number; label: string }) {
   return (
-    <select
-      className={`pp-state-select ${WORKSTREAM_STATE_META[value].badgeClass}`}
-      value={value}
-      onChange={(e) => onChange(e.target.value as WorkstreamState)}
-    >
-      {WORKSTREAM_STATES.map((s) => (
-        <option key={s} value={s}>
-          {WORKSTREAM_STATE_META[s].icon} {WORKSTREAM_STATE_META[s].label}
-        </option>
-      ))}
-    </select>
+    <div className="ov-pbar">
+      <div
+        className={`ov-lp${levelCls(pct)}`}
+        role="progressbar"
+        aria-valuenow={pct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={label}
+      >
+        <span style={{ width: `${pct}%` }} />
+      </div>
+      <span className="ov-pbar-v">{pct}%</span>
+    </div>
   );
 }
 
-export default function PlanProgressCard() {
-  const { plans, reports, setWorkstreamProgress } = usePm();
+// Thứ tự + màu trong thanh "Nhánh chưa Xong" (chưa Xong trước, Xong cuối).
+const SUM_ORDER: WorkstreamState[] = ['doing', 'testing', 'blocked', 'todo', 'done'];
+const SUM_COLOR: Record<WorkstreamState, string> = {
+  doing: 'var(--base)',
+  testing: 'var(--test)',
+  blocked: 'var(--note)',
+  todo: 'var(--border-strong)',
+  done: 'var(--pos)',
+};
+
+interface Row {
+  pi: number;
+  wi: number;
+  pr: PlanProject;
+  w: PlanWorkstream;
+  /** % dự án = trung bình % các nhánh (luật cũ). */
+  avg: number;
+  goal: boolean;
+  rel: boolean;
+}
+
+export default function PlanProgressCard({ plan }: { plan: WeeklyPlan }) {
+  const { setWorkstreamProgress } = usePm();
   const releaseKeys = useReleaseKeys();
-  const today = isoLocal(new Date());
+  const [filter, setFilterState] = useState<Filter>(readFilter);
+  // Menu trạng thái đang mở (khoá `pi:wi`).
+  const [menu, setMenu] = useState<string | null>(null);
 
-  const picked = pickCurrentPlan(plans, today);
-  if (!picked) {
-    return (
-      <section className="chart-card pp-card-progress">
-        <h2 className="chart-title">🎯 Tiến độ tuần này</h2>
-        <p className="muted">
-          Chưa có plan tuần. Tạo ở <Link to="/board/plan">Plan tuần</Link> để theo dõi tiến
-          độ.
-        </p>
-      </section>
-    );
-  }
-
-  const { plan, isCurrent } = picked;
-  const prog = planProgress(plan, releaseKeys);
-  // Đồng bộ tổng hợp từ MỌI báo cáo trong tuần (không chỉ báo cáo mới nhất).
-  const weekReports = reportsInWeek(reports, plan);
-  const left = daysLeft(today, plan.weekEnd);
-
-  // Cập nhật trạng thái 1 nhánh (ghi kèm % ngầm định để thanh tiến độ khớp).
-  const setState = (pi: number, wi: number, state: WorkstreamState) =>
-    setWorkstreamProgress(plan.id, [
-      { pi, wi, state, progress: WORKSTREAM_STATE_META[state].pct },
-    ]);
-
-  // Đồng bộ gợi ý tổng hợp từ các báo cáo ngày trong tuần.
-  const onSync = () => {
-    if (weekReports.length === 0) return;
-    const sugs = suggestFromReports(plan, weekReports);
-    if (sugs.length === 0) {
-      window.alert('Không có gợi ý mới từ các báo cáo ngày trong tuần.');
-      return;
+  const setFilter = (f: Filter) => {
+    setFilterState(f);
+    try {
+      localStorage.setItem(FILTER_KEY, f);
+    } catch {
+      /* trình duyệt chặn localStorage → chỉ giữ trong phiên */
     }
-    const lines = sugs
-      .map(
-        (s) =>
-          `• ${s.project} / ${s.wsTitle}: ${WORKSTREAM_STATE_META[s.state].label}` +
-          (typeof s.progress === 'number' ? ` (${s.progress}%)` : '') +
-          (s.date ? ` — theo báo cáo ${formatDateVi(s.date)}` : ''),
-      )
-      .join('\n');
-    if (
-      !window.confirm(
-        `Cập nhật ${sugs.length} nhánh theo ${weekReports.length} báo cáo ngày trong tuần?\n\n${lines}`,
-      )
-    )
-      return;
-    setWorkstreamProgress(
-      plan.id,
-      sugs.map((s) => ({
-        pi: s.pi,
-        wi: s.wi,
-        state: s.state,
-        progress:
-          typeof s.progress === 'number'
-            ? s.progress
-            : WORKSTREAM_STATE_META[s.state].pct,
-      })),
-    );
   };
 
-  return (
-    <section className="chart-card pp-card-progress">
-      <div className="pp-prog-head">
-        <h2 className="chart-title">🎯 Tiến độ tuần này</h2>
-        <span className="muted pp-prog-week">
-          {formatDay(plan.weekStart)} – {formatDay(plan.weekEnd)}
-          {isCurrent ? (
-            <> · còn {left} ngày</>
-          ) : (
-            <span className="plan-current-tag">plan mới nhất</span>
-          )}
-        </span>
-        <button
-          type="button"
-          className="pp-sync-btn"
-          onClick={onSync}
-          disabled={weekReports.length === 0}
-          title={
-            weekReports.length > 0
-              ? `Đồng bộ tổng hợp từ ${weekReports.length} báo cáo (${formatDateVi(
-                  weekReports[0].date,
-                )} → ${formatDateVi(weekReports[weekReports.length - 1].date)})`
-              : 'Chưa có báo cáo ngày trong tuần này'
-          }
-        >
-          🔄 Đồng bộ từ báo cáo
-          {weekReports.length > 0 ? ` (${weekReports.length} ngày)` : ''}
-        </button>
-      </div>
+  const prog = useMemo(() => planProgress(plan, releaseKeys), [plan, releaseKeys]);
 
-      {prog.total === 0 ? (
-        <p className="muted">
-          Plan chưa có nhánh nào. Thêm ở <Link to={`/board/plan/${plan.id}`}>trang sửa plan</Link>.
-        </p>
-      ) : (
-        <>
-          {/* Tiến độ theo MỤC TIÊU tuần (release + nhánh có milestone), tính binary Xong */}
+  // Mọi nhánh theo thứ tự cũ: dự án có nhánh release → có milestone → còn lại (ổn định trong nhóm).
+  const rows = useMemo<Row[]>(() => {
+    const rank = (wss: PlanWorkstream[]) =>
+      wss.some((w) => isReleaseWs(w, releaseKeys)) ? 0 : wss.some((w) => !!w.milestone) ? 1 : 2;
+    return (plan.projects ?? [])
+      .map((pr, pi) => ({ pr, pi, wss: pr.workstreams ?? [] }))
+      .sort((a, b) => rank(a.wss) - rank(b.wss))
+      .flatMap(({ pr, pi, wss }) => {
+        if (wss.length === 0) return [];
+        const avg = Math.round(wss.reduce((s, w) => s + workstreamPct(w), 0) / wss.length);
+        return wss.map((w, wi) => ({
+          pi,
+          wi,
+          pr,
+          w,
+          avg,
+          goal: isGoalWs(w, releaseKeys),
+          rel: isReleaseWs(w, releaseKeys),
+        }));
+      });
+  }, [plan, releaseKeys]);
+
+  const doneCount = prog.counts.done;
+  const openCount = prog.total - doneCount;
+  const visible = rows.filter((r) =>
+    filter === 'open' ? (r.w.state ?? 'todo') !== 'done' : filter === 'goal' ? r.goal : true,
+  );
+
+  // Đóng menu khi bấm ra ngoài / Esc (trả focus về nút).
+  useEffect(() => {
+    if (!menu) return;
+    const anchor = () => document.querySelector<HTMLElement>(`[data-st="${menu}"]`);
+    const onDown = (e: MouseEvent) => {
+      if (!anchor()?.contains(e.target as Node)) setMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      anchor()?.querySelector('button')?.focus();
+      setMenu(null);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menu]);
+
+  // Đổi trạng thái 1 nhánh (ghi kèm % ngầm định, như dropdown cũ); chọn lại trạng thái đang có → không ghi.
+  const pick = (r: Row, s: WorkstreamState) => {
+    setMenu(null);
+    if ((r.w.state ?? 'todo') === s) return;
+    setWorkstreamProgress(plan.id, [
+      { pi: r.pi, wi: r.wi, state: s, progress: WORKSTREAM_STATE_META[s].pct },
+    ]);
+  };
+
+  const chip = (f: Filter, label: string, n: number) => (
+    <button
+      type="button"
+      className={`kml-chip${filter === f ? ' is-sel' : ''}`}
+      aria-pressed={filter === f}
+      onClick={() => setFilter(f)}
+    >
+      {filter === f && <IcCheck size={16} />}
+      {label} · {n}
+    </button>
+  );
+
+  return (
+    <section className="ov-card ov-week" aria-label="Nhánh trong plan tuần">
+      <div className="ov-sum">
+        <div>
+          <span className="ov-sum-label">Mục tiêu tuần</span>
           {prog.goalTotal === 0 ? (
-            <p className="muted pp-nogoal">
-              Chưa đặt mục tiêu tuần (nhánh release hoặc có milestone). Tiến độ tuần tính
-              theo các mục tiêu này.
-            </p>
+            <span className="ov-sum-hint">
+              Chưa đặt mục tiêu tuần (nhánh release hoặc có milestone). Tiến độ tuần tính theo các
+              mục tiêu này.
+            </span>
           ) : (
             <>
-              <div className="pp-overall">
-                <span className="pp-goal-label">
-                  Mục tiêu tuần: <strong>{prog.goalDone}/{prog.goalTotal}</strong> đạt
+              <div className="ov-big">
+                <b>
+                  {prog.goalDone}/{prog.goalTotal}
+                </b>
+                <span>đạt</span>
+                <span className="ov-big-pct">
+                  {prog.overallPct >= 100 && <IcStDone size={14} />}
+                  {prog.overallPct}%
                 </span>
-                <div className="pp-bar">
-                  <div className="pp-bar-fill" style={{ width: `${prog.overallPct}%` }} />
-                </div>
-                <span className="pp-overall-pct">{prog.overallPct}%</span>
               </div>
-
-              <div className="pp-releases">
-                <div className="pp-sub-title">
-                  🎯 Mục tiêu tuần ({prog.goalDone}/{prog.goalTotal} đạt)
-                </div>
-                <ul className="pp-release-list">
-                  {prog.goals.map((r) => (
-                    <li key={`${r.pi}:${r.wi}`}>
-                      <span className="task-badge app">{r.project}</span>
-                      {isReleaseWs(r.w, releaseKeys) && (
-                        <span className="task-badge type">release</span>
-                      )}
-                      <span className="pp-rel-title">{r.w.title}</span>
-                      {r.w.milestone && (
-                        <span className="muted pp-rel-ms">→ {r.w.milestone.text}</span>
-                      )}
-                      <span
-                        className={`task-badge ${WORKSTREAM_STATE_META[r.w.state ?? 'todo'].badgeClass}`}
-                      >
-                        {WORKSTREAM_STATE_META[r.w.state ?? 'todo'].icon}{' '}
-                        {WORKSTREAM_STATE_META[r.w.state ?? 'todo'].label}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+              <div
+                className={`ov-lp${levelCls(prog.overallPct)}`}
+                role="progressbar"
+                aria-valuenow={prog.overallPct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="Mục tiêu tuần đã đạt"
+              >
+                <span style={{ width: `${prog.overallPct}%` }} />
               </div>
+              <span className="ov-sum-hint">Nhánh release hoặc có milestone đã Xong</span>
             </>
           )}
-
-          {/* Chip đếm trạng thái (toàn bộ nhánh) */}
-          <div className="pp-chips">
-            {WORKSTREAM_STATES.map((s) => (
-              <span key={s} className={`pp-chip ${WORKSTREAM_STATE_META[s].badgeClass}`}>
-                {WORKSTREAM_STATE_META[s].icon} {WORKSTREAM_STATE_META[s].label}:{' '}
-                {prog.counts[s]}
+        </div>
+        <div>
+          <span className="ov-sum-label">Nhánh chưa Xong</span>
+          <div className="ov-big">
+            <b>{openCount}</b>
+            <span>/ {prog.total} nhánh</span>
+          </div>
+          <div
+            className="ov-sb"
+            role="img"
+            aria-label={`${prog.total} nhánh: ${SUM_ORDER.map(
+              (s) => `${WORKSTREAM_STATE_META[s].label} ${prog.counts[s]}`,
+            ).join(', ')}`}
+          >
+            {SUM_ORDER.map((s) =>
+              prog.counts[s] ? (
+                <i key={s} style={{ flexGrow: prog.counts[s], background: SUM_COLOR[s] }} />
+              ) : null,
+            )}
+          </div>
+          <div className="ov-legend">
+            {SUM_ORDER.map((s) => (
+              <span key={s}>
+                <i className="ov-sw" style={{ background: SUM_COLOR[s] }} />
+                {WORKSTREAM_STATE_META[s].label} <b>{prog.counts[s]}</b>
               </span>
             ))}
           </div>
+        </div>
+      </div>
 
-          {/* Chi tiết theo project + dropdown cập nhật.
-              Sort 3 hạng: app có nhánh RELEASE → app có milestone khác → app không
-              milestone (stable trong nhóm). */}
-          <div className="pp-projects">
-            {(plan.projects ?? [])
-              .map((pr, pi) => ({ pr, pi }))
-              .sort((a, b) => {
-                const rank = (wss: typeof a.pr.workstreams) =>
-                  (wss ?? []).some((w) => isReleaseWs(w, releaseKeys))
-                    ? 0
-                    : (wss ?? []).some((w) => !!w.milestone)
-                      ? 1
-                      : 2;
-                return rank(a.pr.workstreams) - rank(b.pr.workstreams);
-              })
-              .map(({ pr, pi }) => {
-              const wss = pr.workstreams ?? [];
-              if (wss.length === 0) return null;
-              const avg = Math.round(
-                wss.reduce((s, w) => s + workstreamPct(w), 0) / wss.length,
-              );
-              return (
-                <div key={pi} className="pp-proj">
-                  <div className="pp-proj-head">
-                    <span className="pp-proj-name">{pr.name}</span>
-                    <div className="pp-bar pp-bar-sm">
-                      <div className="pp-bar-fill" style={{ width: `${avg}%` }} />
-                    </div>
-                    <span className="muted pp-proj-pct">{avg}%</span>
-                  </div>
-                  {wss.map((w, wi) => (
-                    <div key={wi} className="pp-ws-row">
-                      <span className="pp-ws-title">
-                        {isReleaseWs(w, releaseKeys) && '🚀 '}
-                        {w.title}
-                      </span>
-                      <span className="task-badge type">{catMeta(w.category).label}</span>
-                      <StateSelect
-                        value={w.state ?? 'todo'}
-                        onChange={(s) => setState(pi, wi, s)}
-                      />
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
-          </div>
-        </>
+      <div className="ov-filter">
+        <div className="ov-filter-chips" role="group" aria-label="Lọc nhánh">
+          {chip('open', 'Chưa Xong', openCount)}
+          {chip('goal', 'Mục tiêu', prog.goalTotal)}
+          {chip('all', 'Tất cả', prog.total)}
+        </div>
+        <span className="ov-filter-order">
+          <IcSort size={14} />
+          Thứ tự plan: release → milestone → còn lại
+        </span>
+      </div>
+
+      {/* Nhánh Xong đang ẩn (chỉ ở chip Chưa Xong) — đặt trên danh sách để thấy ngay. */}
+      {filter === 'open' && doneCount > 0 && (
+        <div className="ov-hidden">
+          <IcStDone size={18} />
+          <span>
+            {doneCount} nhánh đã Xong đang ẩn
+            {prog.goalDone > 0 ? `, gồm cả ${prog.goalDone} mục tiêu tuần` : ''}
+          </span>
+          <button type="button" className="kml-btn kml-btn-text" onClick={() => setFilter('all')}>
+            Hiện
+          </button>
+        </div>
       )}
+
+      {visible.length === 0 ? (
+        <p className="ov-empty">
+          {filter === 'open' ? 'Tất cả nhánh đã Xong.' : 'Chưa có mục tiêu tuần.'}
+        </p>
+      ) : (
+        <ul className="ov-list">
+          <li className="ov-row is-head" aria-hidden="true">
+            <span>Dự án</span>
+            <span>Nhánh</span>
+            <span>Loại</span>
+            <span>Tiến độ dự án</span>
+            <span>Trạng thái</span>
+          </li>
+          {visible.map((r) => {
+            const key = `${r.pi}:${r.wi}`;
+            const st = r.w.state ?? 'todo';
+            // "Tất cả": gom theo dự án — tên + % chỉ ở hàng đầu nhóm.
+            const lead = filter !== 'all' || r.wi === 0;
+            const cat = catMeta(r.w.category).label;
+            const manualOff = st === 'done' && typeof r.w.progress === 'number' && r.w.progress < 100;
+            return (
+              <li key={key} className={`ov-row${lead ? '' : ' is-cont'}`}>
+                <span className="ov-c-proj">{lead ? r.pr.name : ''}</span>
+                <span className="ov-c-ws">
+                  <span className="ov-ws-t">
+                    {r.rel && <IcRocket size={14} />}
+                    {r.w.title || 'Nhánh chưa đặt tên'}
+                  </span>
+                  {r.goal && r.w.milestone?.text && (
+                    <span className="ov-ws-ms">
+                      <IcFlag size={13} />
+                      {r.w.milestone.text}
+                    </span>
+                  )}
+                </span>
+                <span className="ov-c-meta">
+                  {r.pr.name} · {cat}
+                </span>
+                <span className="ov-c-cat">
+                  {r.w.category === 'release' ? <span className="ov-cat-rel">{cat}</span> : cat}
+                </span>
+                <span className="ov-c-bar">
+                  {lead && <OvBar pct={r.avg} label={`Tiến độ dự án ${r.pr.name}`} />}
+                  {manualOff && (
+                    <span className="ov-warn">
+                      <IcWarn size={14} />% nhập tay {r.w.progress} ≠ Xong
+                    </span>
+                  )}
+                </span>
+                <span className="ov-c-st" data-st={key}>
+                  <button
+                    type="button"
+                    className={`pl-st ov-st ${ST_CLS[st]}${st === 'done' && r.rel ? ' is-rel' : ''}`}
+                    aria-haspopup="menu"
+                    aria-expanded={menu === key}
+                    aria-label={`Trạng thái ${r.pr.name} · ${r.w.title}: ${WORKSTREAM_STATE_META[st].label}. Đổi trạng thái`}
+                    onClick={() => setMenu(menu === key ? null : key)}
+                  >
+                    {ST_ICON[st]({ size: 16 })}
+                    <span>{WORKSTREAM_STATE_META[st].label}</span>
+                    <IcChevronDown size={18} />
+                  </button>
+                  {menu === key && (
+                    <div className="kml-menu ov-menu" role="menu" aria-label="Đổi trạng thái nhánh">
+                      {WORKSTREAM_STATES.map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={s === st}
+                          className={`kml-menu-item ${ST_CLS[s]}${s === st ? ' is-cur' : ''}`}
+                          onClick={() => pick(r, s)}
+                        >
+                          {ST_ICON[s]({ size: 16 })}
+                          <span>
+                            {WORKSTREAM_STATE_META[s].label}
+                            <small>{WORKSTREAM_STATE_META[s].pct}%</small>
+                          </span>
+                          {s === st && <IcCheck size={16} />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <div className="ov-week-foot">
+        <p className="ov-rule">
+          <IcInfo size={14} />
+          Đổi trạng thái đặt lại % nhánh theo luật: Chưa làm 0 · Đang làm 50 · Testing 80 · Xong
+          100 · Pending 0.
+        </p>
+      </div>
     </section>
   );
 }
