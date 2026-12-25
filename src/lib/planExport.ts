@@ -221,9 +221,10 @@ export function buildDetailedHtml(
 ): string {
   const projects = plan.projects ?? [];
   const allWs = projects.flatMap((p) => p.workstreams ?? []);
-  // Mốc build bản đầu tiên (nhánh chưa Testing — kể cả nhánh release, ngày = Ngày kết thúc
-  // task nguồn; chỉ mốc trong tuần / quá hạn / chưa có ngày — wsFirstBuildInWeek) — tính lúc
-  // xuất, không có trong dữ liệu plan. Nhánh có mốc này KHÔNG vào nhóm build test.
+  // Mốc build bản đầu tiên (kể cả nhánh release, ngày = Ngày kết thúc task nguồn; chỉ mốc trong
+  // tuần / quá hạn / chưa có ngày; nhánh đã Testing / Xong giữ mốc trong tuần, ghi "đã build" —
+  // wsFirstBuildInWeek) — tính lúc xuất, không có trong dữ liệu plan. Nhánh có mốc này KHÔNG vào
+  // nhóm build test.
   const firstBuildOf = (w: PlanWorkstream) => wsFirstBuildInWeek(plan, w, tasks ?? [], releaseKeys);
   const isTestOnly = (w: PlanWorkstream) => isTestWs(w, releaseKeys) && !firstBuildOf(w);
   // 2 ô release / test đếm theo DỰ ÁN (1 dự án nhiều mốc vẫn tính 1), khớp mục Milestone.
@@ -244,7 +245,13 @@ export function buildDetailedHtml(
               ? `\n          <div class="milestone ${isReleaseWs(w, releaseKeys) ? 'release' : 'test'}">→ ${esc(msWithVersion(w, tasks))}</div>`
               : '') +
             (fb
-              ? `\n          <div class="milestone first-build">→ ${esc(FIRST_BUILD_LABEL)} (${fb.date ? `dự kiến ${esc(dm(fb.date))}${fb.late ? ', quá hạn' : ''}` : 'chưa có ngày'})</div>`
+              ? `\n          <div class="milestone first-build">→ ${esc(FIRST_BUILD_LABEL)} (${
+                  !fb.date
+                    ? 'chưa có ngày'
+                    : fb.built
+                      ? `${esc(dm(fb.date))}, đã build`
+                      : `dự kiến ${esc(dm(fb.date))}${fb.late ? ', quá hạn' : ''}`
+                })</div>`
               : '');
           return `        <div class="workstream">
           <h4 class="workstream-title">${esc(w.title)} <span class="badge ${meta.badgeClass}">${esc(meta.label)}</span></h4>
@@ -305,7 +312,7 @@ ${streams}
         const d = fb?.date ?? '';
         const inWeek = !!d && plan.weekStart <= d && d <= plan.weekEnd;
         const when = d
-          ? `${esc(dm(d))}${inWeek ? ` <em>(${esc(weekdayVN(d))})</em>` : ''}${fb?.late ? ' <em>(quá hạn)</em>' : ''}`
+          ? `${esc(dm(d))}${inWeek ? ` <em>(${esc(weekdayVN(d))})</em>` : ''}${fb?.built ? ' <em>(đã build)</em>' : fb?.late ? ' <em>(quá hạn)</em>' : ''}`
           : '<em>chưa có ngày</em>';
         return w.title.trim() ? `${esc(w.title.trim())} → ${when}` : when;
       }),
@@ -511,6 +518,9 @@ function firstBuildFn(
     const d = fb.date;
     if (!d) return { text: `${FIRST_BUILD_LABEL}: chưa có ngày`, date: '', late: false };
     const inWeek = plan.weekStart <= d && d <= plan.weekEnd;
+    // Nhánh đã Testing / Xong (ngày build trong tuần): giữ mốc, không "dự kiến" / "quá hạn".
+    if (fb.built)
+      return { text: `${FIRST_BUILD_LABEL}: ${weekdayVN(d)} · ${dm(d)} (đã build)`, date: d, late: false };
     // Quá hạn: ngày trước tuần plan, hoặc trong tuần nhưng đã qua lúc xuất mà nhánh chưa Testing.
     const late = fb.late || d < today;
     return {

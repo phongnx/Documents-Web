@@ -762,17 +762,26 @@ export function wsFirstBuildAll(
 
 /** Mốc build bản đầu tiên cho BẢN EXPORT (chốt 07/12/2026): chỉ giữ mốc có ngày trong tuần plan,
  *  ngày trước tuần (late = quá hạn — nhánh vẫn chưa Testing) hoặc chưa có ngày; mốc ở tuần sau
- *  → null (không ghi). */
+ *  → null (không ghi).
+ *  Nhánh đã build (Testing / Xong) vẫn giữ mốc nếu ngày build nằm trong tuần plan (built = true),
+ *  để xuất lại giữa tuần không mất mốc đã qua (chốt 25/12/2026); ngày ngoài tuần → null. */
 export function wsFirstBuildInWeek(
   plan: Pick<WeeklyPlan, 'weekStart' | 'weekEnd'>,
   w: PlanWorkstream,
   tasks: TaskItem[],
   releaseKeys: Set<string>,
-): { date: string; late: boolean } | null {
-  const fb = wsFirstBuildAll(w, tasks, releaseKeys);
+): { date: string; late: boolean; built: boolean } | null {
+  const st = w.state ?? 'todo';
+  const built = st === 'testing' || st === 'done';
+  // Nhánh đã build: tính mốc như lúc chưa build (cùng luật loại / milestone / task nguồn).
+  const fb = wsFirstBuildAll(built ? { ...w, state: 'doing' } : w, tasks, releaseKeys);
   if (!fb) return null;
+  if (built) {
+    const inWeek = !!fb.date && plan.weekStart <= fb.date && fb.date <= plan.weekEnd;
+    return inWeek ? { date: fb.date, late: false, built: true } : null;
+  }
   if (fb.date && fb.date > plan.weekEnd) return null;
-  return { date: fb.date, late: !!fb.date && fb.date < plan.weekStart };
+  return { date: fb.date, late: !!fb.date && fb.date < plan.weekStart, built: false };
 }
 
 /** Task chưa xong của các app có trong plan, Ngày kết thúc nằm trong tuần plan nhưng KHÔNG thuộc
