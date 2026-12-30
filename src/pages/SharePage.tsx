@@ -99,7 +99,7 @@ export default function SharePage() {
             {doc.type === 'note' ? (
               <HtmlContent value={doc.content} />
             ) : doc.type === 'html' ? (
-              <HtmlFrame value={doc.content} />
+              <HtmlFrame value={doc.content} docId={doc.id} />
             ) : (
               <MarkdownPreview content={doc.content} />
             )}

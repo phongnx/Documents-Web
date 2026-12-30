@@ -124,7 +124,7 @@ export default function SharedFolderPage() {
                   {current.type === 'note' ? (
                     <HtmlContent value={current.content} />
                   ) : current.type === 'html' ? (
-                    <HtmlFrame value={current.content} />
+                    <HtmlFrame value={current.content} docId={current.id} />
                   ) : (
                     <MarkdownPreview content={current.content} />
                   )}

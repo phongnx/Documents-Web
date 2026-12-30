@@ -230,7 +230,7 @@ export default function DocumentEditor({ doc }: { doc: DocItem }) {
           ) : (
             <FullscreenViewer>
               {type === 'html' ? (
-                <HtmlFrame value={content} />
+                <HtmlFrame value={content} docId={doc.id} />
               ) : (
                 <MarkdownPreview content={content} />
               )}
